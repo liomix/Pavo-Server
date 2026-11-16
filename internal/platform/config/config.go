@@ -41,6 +41,7 @@ type Config struct {
 	Admin    Admin
 	Mail     Mail
 	Spam     Spam
+	Location Location
 }
 
 // Mail is the outbound notification channel. Everything is off by default: a
@@ -96,6 +97,61 @@ type Spam struct {
 	// compiled into the binary; a path is read once at startup, so a typo shows
 	// up in the log rather than in a silently weaker filter.
 	LexiconFile string
+}
+
+// Location resolves where a reader is, from the address they connect from.
+//
+// The lookup goes through AMap's IP endpoint, which is a paid quota: the answer
+// is cached per address for a while and the feature is entirely off when no key
+// is configured. Nothing here is persisted — a location is derived from a
+// request, not stored about a person.
+type Location struct {
+	// AMapKey is the Web-service key. Empty turns the whole feature off, and
+	// the routes are not mounted.
+	AMapKey string
+	// AMapSecret is the private key of AMap's digital signature, when the
+	// console has one enabled for that key. Empty means the key is unsigned.
+	// A signed key must be signed: AMap rejects the request otherwise, so
+	// getting this wrong is loud rather than silently wrong.
+	AMapSecret string
+	// OwnerLabel, OwnerLat and OwnerLng describe where the site owner is; the
+	// answer reports how far the reader is from there. Defaults match the
+	// frontend's welcomeConfig.
+	OwnerLabel string
+	OwnerLat   float64
+	OwnerLng   float64
+	// TrustForwardedFor makes the handler read X-Forwarded-For. Off by default:
+	// the header is client-controlled unless a proxy in front rewrites it, and
+	// a forged one would geolocate the reader somewhere they chose.
+	TrustForwardedFor bool
+	// AllowSelfLookup makes a private or loopback address fall back to "where is
+	// this server". Development only: locally the browser and the server are one
+	// machine, so every request arrives from 127.0.0.1 and nothing could ever be
+	// located. LOCATION_FALLBACK_TO_SERVER_IP overrides the default.
+	AllowSelfLookup bool
+	// OffsetLat and OffsetLng are a manual calibration applied to every resolved
+	// point.
+	//
+	// They exist because an IP only ever resolves to a city, and the provider's
+	// guess for one particular address can sit a few kilometres off. The offset
+	// is NOT a systematic correction: it moves every visitor by the same vector,
+	// so it only makes sense at the precision the data already has (kilometres).
+	// Zero means "no calibration", which is the honest default.
+	OffsetLat float64
+	OffsetLng float64
+	// DebugIP makes every lookup ask about this address instead of the caller's.
+	//
+	// Only filled in development, and only when LOCATION_DEBUG_IP is set. It
+	// exists because a developer's own connection is often not locatable at all
+	// (a VPN, or simply living outside the provider's coverage), which makes the
+	// feature impossible to look at without deploying it first.
+	DebugIP string
+	// CacheTTL bounds how long one address's answer is reused in memory. AMap
+	// quota is the reason this exists at all; it is not a correctness feature.
+	CacheTTL time.Duration
+	// Timeout bounds one AMap request so a slow third party cannot hold a
+	// handler open.
+	Timeout time.Duration
 }
 
 // Mail TLS modes.
@@ -177,6 +233,11 @@ type Comment struct {
 // problems are reported together so a bad deployment fails in one restart
 // instead of one variable at a time.
 func Load() (*Config, error) {
+	// A .env next to the binary is read first, so "I put the key in the file"
+	// works the same way as "I exported it". Variables already in the process
+	// environment are never replaced.
+	dotenvErrs := loadDotEnv()
+
 	cfg := &Config{
 		Env: envString("APP_ENV", EnvDevelopment),
 		HTTP: HTTP{
@@ -194,6 +255,18 @@ func Load() (*Config, error) {
 			DefaultPageSize: 20,
 			MaxPageSize:     100,
 			OwnerEmails:     []string{"liomix2077@qq.com"},
+		},
+		Location: Location{
+			// Owner defaults match welcomeConfig on the frontend, so a
+			// deployment that only sets AMAP_KEY gets the same behaviour the
+			// browser-only card had.
+			OwnerLabel: "桂林市",
+			// 站长的真实位置：距离是拿它当终点算的，用市中心会让「距站长」
+			// 凭空多出几十公里。SITE_LOCATION_* 可覆盖。
+			OwnerLat: 25.465705,
+			OwnerLng: 110.390477,
+			CacheTTL: 12 * time.Hour,
+			Timeout:  3 * time.Second,
 		},
 		Database: Database{
 			MaxOpenConns:    10,
@@ -221,7 +294,7 @@ func Load() (*Config, error) {
 		},
 	}
 
-	var errs []error
+	errs := append([]error{}, dotenvErrs...)
 	cfg.Env = strings.ToLower(cfg.Env)
 
 	loadDuration("HTTP_READ_HEADER_TIMEOUT", &cfg.HTTP.ReadHeaderTimeout, &errs)
@@ -281,6 +354,28 @@ func Load() (*Config, error) {
 	loadDuration("SPAM_FLOOD_WINDOW", &cfg.Spam.FloodWindow, &errs)
 	loadInt("SPAM_MAX_PER_EMAIL", &cfg.Spam.MaxPerEmail, &errs)
 	cfg.Spam.LexiconFile = strings.TrimSpace(os.Getenv("SPAM_LEXICON_FILE"))
+
+	// Geolocation is optional and entirely driven by the key: nothing to
+	// validate when it is absent, so an unconfigured deployment simply has no
+	// /location route.
+	cfg.Location.AMapKey = strings.TrimSpace(os.Getenv("AMAP_KEY"))
+	cfg.Location.AMapSecret = strings.TrimSpace(os.Getenv("AMAP_SECRET"))
+	cfg.Location.OwnerLabel = envString("SITE_LOCATION_LABEL", cfg.Location.OwnerLabel)
+	loadFloat("SITE_LOCATION_LAT", &cfg.Location.OwnerLat, &errs)
+	loadFloat("SITE_LOCATION_LNG", &cfg.Location.OwnerLng, &errs)
+	loadBool("LOCATION_TRUST_FORWARDED_FOR", &cfg.Location.TrustForwardedFor, &errs)
+	// Defaults to on in development only: the fallback answers "where is the
+	// server", which is a fine stand-in when the reader is the developer and a
+	// wrong answer about everybody else.
+	cfg.Location.AllowSelfLookup = cfg.Env == EnvDevelopment
+	loadBool("LOCATION_FALLBACK_TO_SERVER_IP", &cfg.Location.AllowSelfLookup, &errs)
+	loadFloat("LOCATION_OFFSET_LAT", &cfg.Location.OffsetLat, &errs)
+	loadFloat("LOCATION_OFFSET_LNG", &cfg.Location.OffsetLng, &errs)
+	if cfg.Env == EnvDevelopment {
+		cfg.Location.DebugIP = strings.TrimSpace(os.Getenv("LOCATION_DEBUG_IP"))
+	}
+	loadDuration("LOCATION_CACHE_TTL", &cfg.Location.CacheTTL, &errs)
+	loadDuration("LOCATION_TIMEOUT", &cfg.Location.Timeout, &errs)
 
 	if err := errors.Join(errs...); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
@@ -379,6 +474,21 @@ func (c *Config) validate() error {
 // splitList reads a separated environment value into a slice. Commas,
 // semicolons and spaces all work, because the operator should not have to
 // remember which one this variable wanted.
+// loadFloat reads an optional float variable, leaving the default in place when
+// the variable is unset or blank.
+func loadFloat(name string, dst *float64, errs *[]error) {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return
+	}
+	value, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		*errs = append(*errs, fmt.Errorf("%s: %q is not a number", name, raw))
+		return
+	}
+	*dst = value
+}
+
 func splitList(raw string) []string {
 	fields := strings.FieldsFunc(raw, func(r rune) bool {
 		return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n' || r == '\r'

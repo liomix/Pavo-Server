@@ -17,6 +17,8 @@ import (
 	"github.com/liomix/astro-liomix-server/internal/comment"
 	"github.com/liomix/astro-liomix-server/internal/count"
 	"github.com/liomix/astro-liomix-server/internal/like"
+	"github.com/liomix/astro-liomix-server/internal/location"
+	"github.com/liomix/astro-liomix-server/internal/platform/amap"
 	"github.com/liomix/astro-liomix-server/internal/platform/audit"
 	"github.com/liomix/astro-liomix-server/internal/platform/config"
 	"github.com/liomix/astro-liomix-server/internal/platform/httpkit"
@@ -174,6 +176,51 @@ func run() error {
 		return fmt.Errorf("build like service: %w", err)
 	}
 
+	// Geolocation is optional: without an AMap key there is no client, no
+	// service and no route, which is the safe default for a deployment that
+	// never signed up for one.
+	var (
+		locationService *location.Service
+		locationConfig  location.HTTPConfig
+	)
+	if cfg.Location.AMapKey != "" {
+		amapClient, err := amap.New(amap.Config{
+			Key:     cfg.Location.AMapKey,
+			Secret:  cfg.Location.AMapSecret,
+			Timeout: cfg.Location.Timeout,
+		})
+		if err != nil {
+			return fmt.Errorf("build amap client: %w", err)
+		}
+		locationService, err = location.NewService(
+			amapLocator{client: amapClient},
+			location.WithOwner(cfg.Location.OwnerLabel, location.Coordinates{
+				Latitude:  cfg.Location.OwnerLat,
+				Longitude: cfg.Location.OwnerLng,
+			}),
+			location.WithCacheTTL(cfg.Location.CacheTTL),
+			location.WithSelfLookup(cfg.Location.AllowSelfLookup),
+			location.WithOffset(cfg.Location.OffsetLat, cfg.Location.OffsetLng),
+			location.WithDebugIP(cfg.Location.DebugIP),
+		)
+		if err != nil {
+			return fmt.Errorf("build location service: %w", err)
+		}
+		locationConfig = location.HTTPConfig{TrustForwardedFor: cfg.Location.TrustForwardedFor}
+		logger.Info("location enabled",
+			slog.String("owner", cfg.Location.OwnerLabel),
+			slog.Bool("signed", cfg.Location.AMapSecret != ""),
+			slog.Bool("trustForwardedFor", cfg.Location.TrustForwardedFor),
+			slog.String("debugIP", cfg.Location.DebugIP),
+			slog.Any("offset", []float64{cfg.Location.OffsetLat, cfg.Location.OffsetLng}),
+		)
+	} else {
+		// Said out loud on purpose: without this line, a missing key looks
+		// exactly like a broken client — the route answers 404 and nothing
+		// anywhere mentions why.
+		logger.Warn("location disabled: AMAP_KEY is not set")
+	}
+
 	// The audit trail is shared: the admin module writes to it and serves it,
 	// the comment module records moderation actions through the same store, so
 	// one page answers "what did this account do" across both.
@@ -261,6 +308,9 @@ func run() error {
 			})
 			count.RegisterRoutes(mux, logger, countService, count.HTTPConfig{})
 			like.RegisterRoutes(mux, logger, likeService, like.HTTPConfig{})
+			if locationService != nil {
+				location.RegisterRoutes(mux, logger, locationService, locationConfig)
+			}
 			admin.RegisterRoutes(mux, logger, adminService, admin.HTTPConfig{
 				MaxBodyBytes: cfg.HTTP.MaxBodyBytes,
 			})

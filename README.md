@@ -37,9 +37,21 @@ go run ./cmd/server admin create -username owner
 go run ./cmd/server
 #   http://localhost:8080/admin
 
-# 或用 Makefile
-make run    # 等价于 go run
-make dev    # 顺带注入开发用审核口令
+# 或用 Makefile（常用三条）
+make run      # 热重载：改 .go / 模板 / 迁移自动重编译重启（air）
+make build    # 编译到 bin/，注入版本号与 commit
+make test     # 全部测试（APP_ENV=development，集成用例连开发库）
+
+make dev      # 热重载之外还想带开发用审核口令（ADMIN_TOKEN）
+make cover    # 覆盖率到 coverage.out / coverage.html
+make lint     # gofmt + go vet
+make help     # 其余目标
+
+# 没装工具链的话（Windows）：
+#   winget install ezwinports.make   # 装 make
+#   make install-tools               # 装 air
+# air 会盯着 webui_assets / webui_templates / migrations —— 这些是 go:embed 进
+# 二进制的，只重启进程而不重编译等于没改。编译失败时旧进程继续服务，页面不会白。
 
 # 其他环境必须显式给库地址（不设会启动失败，而不是悄悄连 localhost）
 APP_ENV=production DATABASE_URL='postgres://blog:secret@db:5432/Blog?sslmode=disable' go run ./cmd/server
@@ -166,6 +178,7 @@ cmd ──┬──▶ comment ──┬──┐
 | `GET`  | `/api/v1/comments/{id}` | 查询单条评论（未审核的对外 404） |
 | `PATCH` | `/api/v1/comments/{id}/status` | 改审核状态，需管理员会话（或遗留 `ADMIN_TOKEN`） |
 | `DELETE` | `/api/v1/comments/{id}` | 删除评论及其所有回复：管理员凭据，或创建时拿到的作者凭据 |
+| `GET`  | `/api/v1/location/me` | 按请求来源 IP 定位（高德，带数字签名）：省市、城市中心坐标、到站长的距离。`known=false` 表示没认出来；`no-store`，从不缓存 |
 | `GET`  | `/api/v1/posts/likes?slugs=a,b` | 批量读点赞数 + 当前访客点过没有（访客身份放 `X-Visitor-Id` 头），最多 100 个 |
 | `PUT`  | `/api/v1/posts/{slug}/likes/{visitorId}` | 点赞（幂等：首次 201 带 `Location`，已赞 200），返回最新计数 |
 | `DELETE` | `/api/v1/posts/{slug}/likes/{visitorId}` | 取消点赞（幂等：没赞过也返回 200），返回最新计数 |
@@ -323,6 +336,14 @@ cmd ──┬──▶ comment ──┬──┐
 | `MAIL_ADMIN` | 空 | 同上，仅首次导入。管理员收件邮箱，多个用逗号分隔 |
 | `SITE_OWNER_EMAILS` | `liomix2077@qq.com` | 站长可用的评论地址，逗号分隔。**仅当地址命中且带了站长令牌**时，该评论才被记成站长评论（`author.isOwner`）——只填地址不算 |
 | `SITE_NAME` / `SITE_URL` | `Astro Liomix` / 空 | 邮件标题与正文里的站点名、文章链接前缀（仍来自环境变量） |
+| `AMAP_KEY` | 空 | 高德 Web 服务 Key。**为空时 `/api/v1/location/me` 根本不挂载**，前端欢迎卡片随之隐藏（定位完全按需） |
+| `AMAP_SECRET` | 空 | 高德**数字签名**的私钥。控制台给这个 Key 开了「数字签名」就必须填：请求串按参数名排序拼成 `k=v&k=v`，末尾直接接私钥做 MD5，再随请求带 `sig`。漏填高德会回 `INVALID_USER_SCODE` |
+| `SITE_LOCATION_LABEL` / `SITE_LOCATION_LAT` / `SITE_LOCATION_LNG` | `桂林市` / `25.465705` / `110.390477` | 站长所在位置：返回里的 `distanceKm` 是「访客城市中心 → 这里」的球面距离。默认值与前端 `welcomeConfig.siteLocation` 一致 |
+| `LOCATION_TRUST_FORWARDED_FOR` | `false` | 是否相信 `X-Forwarded-For` 的第一段。**只有在前面有你自己控制的反向代理改写它时才打开** —— 否则访客可以自己挑一个城市 |
+| `LOCATION_OFFSET_LAT` / `LOCATION_OFFSET_LNG` | `0` / `0` | **手工校准**：给解析出的坐标加一个固定偏移（单位：度）。它**不是**系统性纠偏——所有访客都加同一个向量，只在你确认「高德对我这个 IP 一直偏同一个方向」时有意义，别指望它把别人也放对 |
+| `LOCATION_FALLBACK_TO_SERVER_IP` | development 下 `true`，其他环境 `false` | 来源 IP 是私网/回环时，改问「这台服务器在哪」。本地开发和服务器同机，浏览器永远从 `127.0.0.1` 过来，不开这个就永远看不到卡片；生产环境关掉，因为「服务器的城市」不是对这个读者的答案 |
+| `LOCATION_CACHE_TTL` | `12h` | 同一个 IP 的结果在内存里复用多久（高德是按次计费，这个值是配额开关，不是正确性开关） |
+| `LOCATION_TIMEOUT` | `3s` | 单次高德请求的超时 |
 
 ### 批量操作
 

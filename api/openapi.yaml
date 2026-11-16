@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Astro Liomix Blog API
-  version: 0.8.0
+  version: 0.9.0
   description: >
     Comment and traffic-counting API for the blog. New comments enter moderation
     and are not part of the public listing until approved.
@@ -19,6 +19,11 @@ tags:
   - name: count
     description: Site-wide traffic counters.
   - name: likes
+  - name: location
+    description: >
+      Where the reader is, resolved from the address they connect from.
+      City-level precision only: the coordinates are the centre of the city,
+      and the distance is an estimate.
     description: >
       Anonymous likes of a post. Articles and dynamics share the endpoints: a
       dynamic is the post whose slug is `dynamic-<id>`.
@@ -634,6 +639,45 @@ paths:
           $ref: "#/components/responses/InvalidInput"
         "503":
           $ref: "#/components/responses/Unavailable"
+
+  /api/v1/location/me:
+    get:
+      tags: [location]
+      summary: Where this request comes from
+      operationId: getMyLocation
+      description: >
+        Resolves the connecting address with AMap's IP endpoint. The key and the
+        digital-signature private key stay on the server; the browser only sees
+        the answer.
+
+
+        The address is read from the connection, not from X-Forwarded-For, unless
+        the deployment explicitly trusts a proxy in front of it — a forwarded
+        header is client-controlled and would let a reader pick their own city.
+
+
+        Private and loopback addresses never reach the provider: they cannot be
+        located, so the answer says `known: false` and the client hides the card
+        rather than printing an empty sentence.
+
+
+        Never cached: the answer is about one reader, and a shared cache storing
+        it would hand the next reader somebody else's city.
+      responses:
+        "200":
+          description: The reader's location, and how far it is from the site owner
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LocationInfo"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
 
   /api/v1/admin/auth/login:
     post:
@@ -1490,6 +1534,55 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PostLike"
+
+    LocationInfo:
+      type: object
+      required: [ip, known]
+      properties:
+        ip:
+          type: string
+          description: The address the answer is about, normalised (no port, no brackets).
+        province:
+          type: string
+          description: First-level administrative division, as the provider writes it.
+        city:
+          type: string
+          description: City, empty when the provider only knows the province.
+        adcode:
+          type: string
+          description: The provider's administrative code; empty when unknown.
+        label:
+          type: string
+          description: >
+            `province + city` pre-joined, with the duplicate dropped for
+            municipalities (`北京市 北京市` reads like a stutter). Empty when the
+            address could not be placed.
+        latitude:
+          type: number
+          format: double
+          description: >
+            Centre of the city the address belongs to — not the reader's
+            position. Absent for addresses without a bounding box (most overseas
+            ones).
+        longitude:
+          type: number
+          format: double
+          description: Longitude of the same centre.
+        distanceKm:
+          type: integer
+          minimum: 0
+          description: >
+            Great-circle kilometres from that centre to the site owner's place.
+            Absent when either end is unknown; `0` is a real answer (same city).
+        ownerLabel:
+          type: string
+          description: Name of the owner's place, so the client does not hard-code it.
+        known:
+          type: boolean
+          description: >
+            Whether the provider recognised the address at all. False is a normal
+            answer for private ranges and unknown networks, not a failure.
+
 
     AdminLoginRequest:
       type: object

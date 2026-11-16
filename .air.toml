@@ -1,0 +1,38 @@
+# Air —— 改完 .go 自动重编译、重启服务
+# 用法：air（或 make run）。第一次用先 make install-tools 装 air。
+#
+# 为什么不用 `air init` 生成的默认配置：那个只盯 .go，而这个服务把
+# webui_assets / webui_templates / migrations 全部 go:embed 进二进制 ——
+# 改一行模板或一条迁移却不重启，看到的就是「改了没反应」。
+
+root = "."
+tmp_dir = "tmp"
+
+[build]
+  # 先编译到 tmp/，成功才替换正在跑的进程：编译失败时旧进程继续服务，
+  # 页面上看到的是上一次能跑的样子，而不是一个报错的空壳。
+  cmd = "go build -o ./tmp/server.exe ./cmd/server"
+  bin = "./tmp/server.exe"
+  full_bin = ""
+  include_ext = ["go", "tpl", "tmpl", "html", "css", "js", "sql", "yaml", "yml", "json"]
+  exclude_dir = ["tmp", "bin", "dist", ".git", ".idea", ".vscode", "docs", "node_modules", ".workbuddy"]
+  exclude_regex = ["_test\\.go"]
+  exclude_unchanged = true
+  follow_symlink = false
+  # 停旧进程 → 编译 → 起新进程之间留半秒，避免 Windows 上端口还没释放
+  delay = 500
+  stop_on_error = true
+  send_interrupt = true
+  kill_delay = "500ms"
+
+[log]
+  time = true
+  main_only = false
+
+[misc]
+  # 退出时清掉 tmp/，别留一个可能过期的二进制在那儿误导人
+  clean_on_exit = true
+
+[screen]
+  clear_on_rebuild = false
+  keep_scroll = true
