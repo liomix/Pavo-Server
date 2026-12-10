@@ -24,10 +24,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
-	"github.com/liomix/astro-liomix-server/internal/platform/cursor"
-	"github.com/liomix/astro-liomix-server/internal/platform/id"
-	"github.com/liomix/astro-liomix-server/internal/platform/postgres"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/platform/cursor"
+	"github.com/liomix/pavo-server/internal/platform/id"
+	"github.com/liomix/pavo-server/internal/platform/postgres"
 )
 
 // Page size bounds for List. They are constants because the audit endpoint has

@@ -6,7 +6,7 @@ import (
 	"embed"
 	"fmt"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/postgres"
+	"github.com/liomix/pavo-server/internal/platform/postgres"
 )
 
 // migrations holds this module's DDL. It ships with the binary, so deploying a

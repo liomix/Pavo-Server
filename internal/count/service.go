@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
 )
 
 // Service holds the counting use cases.

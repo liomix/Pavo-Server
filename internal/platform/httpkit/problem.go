@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
 )
 
 // Problem is an RFC 9457 problem document: the error body every endpoint

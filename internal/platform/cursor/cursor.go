@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
 )
 
 // MaxIDLength bounds the id half of a cursor. Ids in this API are 32 hex

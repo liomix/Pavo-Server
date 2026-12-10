@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
-	"github.com/liomix/astro-liomix-server/internal/platform/audit"
-	"github.com/liomix/astro-liomix-server/internal/platform/httpkit"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/platform/audit"
+	"github.com/liomix/pavo-server/internal/platform/httpkit"
 )
 
 // fakeModeration is the comment module as the console sees it: a few rows and a
@@ -485,8 +485,8 @@ func TestConsoleProfilePageAndSave(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("dashboard = %d, want 200", status)
 	}
-	if !strings.Contains(body, `id="profile-dialog"`) {
-		t.Error("the dashboard does not carry the settings dialog")
+	if !strings.Contains(body, `id="profile-modal"`) {
+		t.Error("the dashboard does not carry the settings modal")
 	}
 	if strings.Contains(body, "新建账号") {
 		t.Error("the console still offers to create accounts")
@@ -836,7 +836,9 @@ func TestConsoleServesEmbeddedAssets(t *testing.T) {
 		ctype  string
 		marker string
 	}{
-		{"/admin/assets/app.css", "text/css", "--brand-500"},
+		{"/admin/assets/base.css", "text/css", "--ui-hue"},
+		{"/admin/assets/components.css", "text/css", ".card"},
+		{"/admin/assets/admin.css", "text/css", ".page-intro"},
 		{"/admin/assets/app.js", "text/javascript", "admin_snooze_initial_password"},
 		{"/admin/assets/theme.js", "text/javascript", "prefers-color-scheme: dark"},
 	}
@@ -908,8 +910,11 @@ func TestConsoleCSPUsesSelfHostedAssets(t *testing.T) {
 	if strings.Contains(string(body), "bootstrap") {
 		t.Error("the page still references Bootstrap")
 	}
-	if !strings.Contains(string(body), `/admin/assets/app.css?v=`) {
-		t.Error("the page does not link the versioned theme stylesheet")
+	if !strings.Contains(string(body), `/admin/assets/base.css?v=`) {
+		t.Error("the page does not link the versioned base stylesheet")
+	}
+	if !strings.Contains(string(body), `/admin/assets/admin.css?v=`) {
+		t.Error("the page does not link the versioned console overrides")
 	}
 	if !strings.Contains(string(body), `/admin/assets/app.js?v=`) {
 		t.Error("the page does not link the versioned script")
@@ -1234,7 +1239,7 @@ func TestConsoleMailSettingsSave(t *testing.T) {
 		"username":      {"blog@qq.com"},
 		"password":      {"app-token"},
 		"from":          {"blog@qq.com"},
-		"fromName":      {"Astro Liomix"},
+		"fromName":      {"Pavo"},
 		"adminTo":       {"owner@example.com, second@example.com"},
 		"replyNotify":   {"on"},
 		"templateAdmin": {"<html><body>{{authorName}} 在 {{postSlug}} 留言</body></html>"},

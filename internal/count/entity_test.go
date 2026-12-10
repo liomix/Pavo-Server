@@ -7,8 +7,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/liomix/astro-liomix-server/internal/count"
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/count"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
 )
 
 func TestVisitValidate(t *testing.T) {

@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/count"
+	"github.com/liomix/pavo-server/internal/count"
 )
 
 // memoryRepository is the store the count tests run against. It lives in a

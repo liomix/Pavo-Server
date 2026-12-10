@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/audit"
+	"github.com/liomix/pavo-server/internal/platform/audit"
 )
 
 // Repository is the storage port required by Service. It is declared here, at

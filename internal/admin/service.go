@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
-	"github.com/liomix/astro-liomix-server/internal/platform/audit"
-	"github.com/liomix/astro-liomix-server/internal/platform/cursor"
-	"github.com/liomix/astro-liomix-server/internal/platform/id"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/platform/audit"
+	"github.com/liomix/pavo-server/internal/platform/cursor"
+	"github.com/liomix/pavo-server/internal/platform/id"
 )
 
 // Session lifetime bounds and defaults.

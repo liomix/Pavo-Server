@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 
-	"github.com/liomix/astro-liomix-server/internal/location"
-	"github.com/liomix/astro-liomix-server/internal/platform/amap"
+	"github.com/liomix/pavo-server/internal/location"
+	"github.com/liomix/pavo-server/internal/platform/amap"
 )
 
 // amapLocator adapts the AMap client to location.Locator.

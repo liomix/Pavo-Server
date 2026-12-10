@@ -9,8 +9,8 @@ import (
 	netmail "net/mail"
 	"strings"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
-	"github.com/liomix/astro-liomix-server/internal/platform/postgres"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/platform/postgres"
 )
 
 // TLS modes. They are the values the console's dropdown offers and the ones the

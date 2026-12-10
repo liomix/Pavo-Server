@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/liomix/astro-liomix-server/internal/comment"
-	"github.com/liomix/astro-liomix-server/internal/platform/httpkit"
-	"github.com/liomix/astro-liomix-server/internal/platform/idempotency"
-	"github.com/liomix/astro-liomix-server/internal/platform/postgres/postgrestest"
+	"github.com/liomix/pavo-server/internal/comment"
+	"github.com/liomix/pavo-server/internal/platform/httpkit"
+	"github.com/liomix/pavo-server/internal/platform/idempotency"
+	"github.com/liomix/pavo-server/internal/platform/postgres/postgrestest"
 )
 
 // idempotencyScope mirrors the scope the handler records keys under. It is

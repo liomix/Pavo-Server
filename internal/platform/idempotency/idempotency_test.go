@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/postgres/postgrestest"
+	"github.com/liomix/pavo-server/internal/platform/postgres/postgrestest"
 )
 
 // newTestStore runs against the development database inside a transaction that

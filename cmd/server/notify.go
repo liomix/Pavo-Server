@@ -5,8 +5,8 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/liomix/astro-liomix-server/internal/comment"
-	"github.com/liomix/astro-liomix-server/internal/platform/mail"
+	"github.com/liomix/pavo-server/internal/comment"
+	"github.com/liomix/pavo-server/internal/platform/mail"
 )
 
 // commentNotifier turns an approved comment into notifications.

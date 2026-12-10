@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/count"
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/count"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
 )
 
 // fakeRepository is an in-memory port implementation with injectable failures,

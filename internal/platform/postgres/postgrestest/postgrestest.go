@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/config"
-	"github.com/liomix/astro-liomix-server/internal/platform/postgres"
+	"github.com/liomix/pavo-server/internal/platform/config"
+	"github.com/liomix/pavo-server/internal/platform/postgres"
 )
 
 const (

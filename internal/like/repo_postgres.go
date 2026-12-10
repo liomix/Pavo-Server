@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/postgres"
+	"github.com/liomix/pavo-server/internal/platform/postgres"
 )
 
 // PostgresRepository keeps likes in PostgreSQL.

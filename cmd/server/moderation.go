@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/admin"
-	"github.com/liomix/astro-liomix-server/internal/comment"
+	"github.com/liomix/pavo-server/internal/admin"
+	"github.com/liomix/pavo-server/internal/comment"
 )
 
 // moderationQueue adapts the comment service to the console's moderation port.

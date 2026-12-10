@@ -1,7 +1,7 @@
 # 常用命令。目标只有一个：把「跑起来 / 编译 / 测试」各压成一条命令。
 #
 #   make run     改完代码自动重编译重启（air）；没装 air 就退回 go run
-#   make build   编译到 bin/server，注入版本号与 commit
+#   make build   编译到 bin/pavo-server，注入版本号与 commit
 #   make test    跑全部测试（含连开发库的集成用例）
 #
 # 写法上刻意只用「一条命令 + make 自己的条件判断」，不写 if/then/fi，也不写
@@ -16,7 +16,7 @@ GO         ?= go
 PKG        ?= ./...
 SERVER_PKG := ./cmd/server
 BIN_DIR    ?= bin
-BINARY     ?= astro-liomix-server
+BINARY     ?= pavo-server
 EXE        := $(if $(filter Windows_NT,$(OS)),.exe,)
 BIN        := $(BIN_DIR)/$(BINARY)$(EXE)
 GOFLAGS    ?=

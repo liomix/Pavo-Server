@@ -70,7 +70,7 @@ const (
 	// holds back vacuum for the whole database.
 	defaultIdleInTransactionTimeout = "60s"
 	// defaultApplicationName is what the pool calls itself in pg_stat_activity.
-	defaultApplicationName = "astro-liomix-server"
+	defaultApplicationName = "pavo-server"
 )
 
 // Open connects and verifies the connection before returning, so a wrong URL or

@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/liomix/astro-liomix-server/internal/comment"
+	"github.com/liomix/pavo-server/internal/comment"
 )
 
 // stubModerator returns a fixed status, or an error.

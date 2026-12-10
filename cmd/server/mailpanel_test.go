@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/admin"
-	"github.com/liomix/astro-liomix-server/internal/platform/mail"
-	"github.com/liomix/astro-liomix-server/internal/platform/postgres/postgrestest"
+	"github.com/liomix/pavo-server/internal/admin"
+	"github.com/liomix/pavo-server/internal/platform/mail"
+	"github.com/liomix/pavo-server/internal/platform/postgres/postgrestest"
 )
 
 // newMailPanel returns a panel backed by the development database, inside a

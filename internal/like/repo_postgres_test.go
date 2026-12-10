@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/like"
-	"github.com/liomix/astro-liomix-server/internal/platform/postgres/postgrestest"
+	"github.com/liomix/pavo-server/internal/like"
+	"github.com/liomix/pavo-server/internal/platform/postgres/postgrestest"
 )
 
 // newPostgresRepository returns a repository backed by the development database,

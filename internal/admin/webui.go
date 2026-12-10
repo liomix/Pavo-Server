@@ -15,37 +15,61 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
-	"github.com/liomix/astro-liomix-server/internal/platform/audit"
-	"github.com/liomix/astro-liomix-server/internal/platform/cursor"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/platform/audit"
+	"github.com/liomix/pavo-server/internal/platform/cursor"
 )
 
 // The console is server-rendered with html/template and no build step: the
-// templates are embedded in the binary, the CSS lives in the layout, and the
-// only script is an inline confirm() on destructive buttons. That is deliberate
-// — this service is a JSON API, and adding a Node toolchain for four pages would
-// cost more than the pages are worth.
+// templates, the styles and the two scripts are all embedded in the binary.
+//
+// The look comes from the glassmorphism design system in webui_assets/css:
+// base (tokens), layout (shell), components, pages — kept as four files with the
+// upstream split so a later version of the template can be dropped in file by
+// file. admin.css carries the handful of rules this console needs on top
+// (pager, bulk bar, page intro, semantic icon colours).
 //
 //go:embed webui_templates/*.html
 var webUITemplates embed.FS
 
-//go:embed webui_assets/css/app.css webui_assets/js/app.js webui_assets/js/theme.js
+//go:embed webui_assets/css/*.css webui_assets/js/*.js
 var webUIAssets embed.FS
 
-// Console assets are embedded and served with an immutable cache policy: the
-// URL carries a content hash, so a deploy that changes the CSS changes the URL
-// and no browser can pair new markup with old styles.
-var (
-	consoleCSS          = mustAsset("webui_assets/css/app.css")
-	consoleJS           = mustAsset("webui_assets/js/app.js")
-	consoleThemeJS      = mustAsset("webui_assets/js/theme.js")
-	consoleAssetVersion = assetHash(consoleCSS, consoleJS, consoleThemeJS)
-)
+// consoleAsset is one servable file: the bytes, the type, and the ETag computed
+// once at startup instead of on every request.
+type consoleAsset struct {
+	body        []byte
+	contentType string
+	etag        string
+}
+
+// consoleAssets is keyed by the file name under /admin/assets/.
+//
+// The list is written out rather than derived from the embed FS on purpose:
+// everything in the directory is not necessarily something a browser should be
+// invited to fetch, and a miss here should be a 404 rather than a guess.
+var consoleAssets = loadConsoleAssets([]consoleAssetSpec{
+	{"css", "base.css", "text/css; charset=utf-8"},
+	{"css", "layout.css", "text/css; charset=utf-8"},
+	{"css", "components.css", "text/css; charset=utf-8"},
+	{"css", "pages.css", "text/css; charset=utf-8"},
+	{"css", "admin.css", "text/css; charset=utf-8"},
+	{"js", "theme.js", "text/javascript; charset=utf-8"},
+	{"js", "app.js", "text/javascript; charset=utf-8"},
+	{"js", "countup.js", "text/javascript; charset=utf-8"},
+})
+
+// consoleAssetVersion busts every asset URL at once. It covers the whole set
+// rather than one file, so a change in any of them repaints the page instead of
+// leaving new markup paired with a stale stylesheet.
+var consoleAssetVersion = assetHash(assetBodies(consoleAssets)...)
+
 
 // Cookie and form names used by the console. They are unexported because no
 // other package should depend on the wire details of these pages.
@@ -169,6 +193,15 @@ type pageData struct {
 	// filter. Nil when the count query failed; the template then shows tabs
 	// without numbers rather than numbers that lie.
 	Counts map[string]int
+	// PendingCount drives the sidebar badge. It is derived from Counts, so the
+	// pages that never load counts simply show no badge — a badge of 0 would
+	// imply "nothing waiting" on a page that never asked.
+	PendingCount int
+	// Total is every comment in any state, under the same keyword filter.
+	Total int
+	// PageSize is how many rows one console page asks for; the list page says
+	// so once instead of repeating the number in prose.
+	PageSize int
 
 	Accounts []*Account
 
@@ -212,9 +245,9 @@ func RegisterWebUI(mux *http.ServeMux, logger *slog.Logger, svc *Service, cfg We
 		mail:                     cfg.Mail,
 	}
 
-	mux.HandleFunc("GET /admin/assets/app.css", u.asset(consoleCSS, "text/css; charset=utf-8"))
-	mux.HandleFunc("GET /admin/assets/app.js", u.asset(consoleJS, "text/javascript; charset=utf-8"))
-	mux.HandleFunc("GET /admin/assets/theme.js", u.asset(consoleThemeJS, "text/javascript; charset=utf-8"))
+	// One route for every embedded file. The name is looked up in consoleAssets,
+	// so an unknown path is a 404 rather than a peek at the embed FS.
+	mux.HandleFunc("GET /admin/assets/{name}", u.serveAsset)
 
 	mux.HandleFunc("GET /admin", u.root)
 	mux.HandleFunc("GET /admin/{$}", u.root)
@@ -917,6 +950,13 @@ func (u *webUI) render(w http.ResponseWriter, status int, page string, data page
 	data.HasModeration = u.moderation != nil
 	data.HasMail = u.mail != nil
 	data.AssetVersion = consoleAssetVersion
+	data.PageSize = webUIPageSize
+	// Counts is nil on pages that never asked for them (mail, audit, login), and
+	// summing nil is zero — which is exactly what "no badge" should look like.
+	for _, count := range data.Counts {
+		data.Total += count
+	}
+	data.PendingCount = data.Counts["pending"]
 
 	tmpl, ok := uiPages[page]
 	if !ok {
@@ -939,29 +979,69 @@ func (u *webUI) render(w http.ResponseWriter, status int, page string, data page
 	header.Set("Referrer-Policy", "no-referrer")
 	// The console loads nothing from anywhere: no fonts, no remote images, no
 	// scripts. data: images are the one exception — the checkbox tick is a tiny
-	// inline SVG in app.css, and without img-src it would be blocked and render
-	// as an empty green square.
+	// inline SVG in components.css, and without img-src it would be blocked and
+	// render as an empty green square.
 	header.Set("Content-Security-Policy",
 		"default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	w.WriteHeader(status)
 	_, _ = w.Write(buf.Bytes())
 }
 
-// asset serves one embedded file with a content-addressed cache policy.
-func (u *webUI) asset(body []byte, contentType string) http.HandlerFunc {
-	etag := `"` + assetHash(body) + `"`
-	return func(w http.ResponseWriter, r *http.Request) {
-		header := w.Header()
-		header.Set("Content-Type", contentType)
-		header.Set("Cache-Control", "public, max-age=31536000, immutable")
-		header.Set("ETag", etag)
-		header.Set("X-Content-Type-Options", "nosniff")
-		if r.Header.Get("If-None-Match") == etag {
-			w.WriteHeader(http.StatusNotModified)
-			return
-		}
-		_, _ = w.Write(body)
+// serveAsset answers one embedded file with an immutable cache policy: the URL
+// carries the version hash, so a deploy that changes a stylesheet changes every
+// asset URL and no browser can pair new markup with old styles.
+func (u *webUI) serveAsset(w http.ResponseWriter, r *http.Request) {
+	asset, ok := consoleAssets[r.PathValue("name")]
+	if !ok {
+		http.NotFound(w, r)
+		return
 	}
+	header := w.Header()
+	header.Set("Content-Type", asset.contentType)
+	header.Set("Cache-Control", "public, max-age=31536000, immutable")
+	header.Set("ETag", asset.etag)
+	header.Set("X-Content-Type-Options", "nosniff")
+	if r.Header.Get("If-None-Match") == asset.etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	_, _ = w.Write(asset.body)
+}
+
+// consoleAssetSpec is one line of the asset manifest above.
+type consoleAssetSpec struct {
+	dir         string
+	name        string
+	contentType string
+}
+
+// loadConsoleAssets reads the manifest out of the embedded FS once, at startup.
+func loadConsoleAssets(specs []consoleAssetSpec) map[string]consoleAsset {
+	assets := make(map[string]consoleAsset, len(specs))
+	for _, spec := range specs {
+		body := mustAsset("webui_assets/" + spec.dir + "/" + spec.name)
+		assets[spec.name] = consoleAsset{
+			body:        body,
+			contentType: spec.contentType,
+			etag:        `"` + assetHash(body) + `"`,
+		}
+	}
+	return assets
+}
+
+// assetBodies returns every asset body in a stable order, for the version hash.
+func assetBodies(assets map[string]consoleAsset) [][]byte {
+	names := make([]string, 0, len(assets))
+	for name := range assets {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	bodies := make([][]byte, 0, len(names))
+	for _, name := range names {
+		bodies = append(bodies, assets[name].body)
+	}
+	return bodies
 }
 
 // snoozed reports whether the operator dismissed the initial-password reminder
@@ -1333,18 +1413,22 @@ func firstRune(s string) string {
 //
 // The modifier carries the colour, so a state can never be rendered with the
 // wrong one: there is no second class to forget next to it.
+// statusBadge maps a state to one of the design system's semantic badge classes.
+// The template ships ok/warn/danger/info/muted; the comment states are a
+// one-to-one fit, and an unknown state falls back to muted rather than being
+// painted as an error it may not be.
 func statusBadge(status any) string {
 	switch fmt.Sprint(status) {
 	case "pending":
-		return "badge--pending"
+		return "badge--warn"
 	case "approved", "active":
-		return "badge--approved"
-	case "rejected", "disabled":
-		return "badge--rejected"
+		return "badge--ok"
 	case "spam":
-		return "badge--spam"
+		return "badge--danger"
+	case "rejected", "disabled":
+		return "badge--muted"
 	default:
-		return "badge--rejected"
+		return "badge--muted"
 	}
 }
 

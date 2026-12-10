@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/postgres"
-	"github.com/liomix/astro-liomix-server/internal/platform/postgres/postgrestest"
+	"github.com/liomix/pavo-server/internal/platform/postgres"
+	"github.com/liomix/pavo-server/internal/platform/postgres/postgrestest"
 )
 
 // A startup failure often ends up in a log line or a pasted bug report, and the

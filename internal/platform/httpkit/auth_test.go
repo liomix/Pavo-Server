@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/httpkit"
+	"github.com/liomix/pavo-server/internal/platform/httpkit"
 )
 
 const testBearerToken = "bearer-token-for-tests"

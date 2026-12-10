@@ -6,7 +6,7 @@ import (
 	"embed"
 	"fmt"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/postgres"
+	"github.com/liomix/pavo-server/internal/platform/postgres"
 )
 
 // migrations holds the settings table's DDL, embedded so deploying a new

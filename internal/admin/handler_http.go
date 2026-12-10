@@ -10,10 +10,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
-	"github.com/liomix/astro-liomix-server/internal/platform/audit"
-	"github.com/liomix/astro-liomix-server/internal/platform/cursor"
-	"github.com/liomix/astro-liomix-server/internal/platform/httpkit"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/platform/audit"
+	"github.com/liomix/pavo-server/internal/platform/cursor"
+	"github.com/liomix/pavo-server/internal/platform/httpkit"
 )
 
 // DefaultMaxBodyBytes caps request bodies on this module's endpoints. The

@@ -22,7 +22,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/id"
+	"github.com/liomix/pavo-server/internal/platform/id"
 )
 
 // Message is one rendered email. Both bodies are optional; a message with only

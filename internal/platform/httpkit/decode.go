@@ -8,7 +8,7 @@ import (
 	"mime"
 	"net/http"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
 )
 
 // DefaultMaxBodyBytes is the cap applied when a caller passes a non-positive

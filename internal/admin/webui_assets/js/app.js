@@ -1,57 +1,67 @@
-// Console behaviour: toast auto-dismissal, the ten-minute reminder snooze, and
-// confirmation for destructive forms. Kept in a separate file so the pages need
-// no inline script and the CSP can stay at 'self'.
+// app.js —— 控制台的交互层。
+//
+// 页面是服务端渲染的，所以这个文件只做「浏览器才能做」的那部分：主题面板、
+// 账号菜单、弹窗、提示条的关闭与贪睡、批量选择、破坏性操作的确认。
+// 没有内联脚本，CSP 才能停在 script-src 'self'。
 (function () {
   'use strict';
 
-  // Post-redirect notices live in the URL (?msg=… / ?err=…), so refreshing the
-  // page would replay a toast about something that already happened. The
-  // message itself is rendered server-side, so dropping the parameters from the
-  // address bar loses nothing and stops the replay.
+  var SNOOZE_COOKIE = 'admin_snooze_initial_password';
+  // 与 .toast.is-out 的 240ms 收尾对齐：提前移除节点会让它「消失」而不是「退场」。
+  var EXIT_MS = 240;
+
+  var root = document.documentElement;
+
+  /* ---------------------------------------------------------------- 提示条 */
+
+  // 跳转留在地址栏里的 ?msg=/?err= 只为渲染这一次提示。刷新会重放一条「已经
+  // 发生过」的通知，所以渲染完就抹掉，什么也不丢。
   if (window.location.search) {
     var params = new URLSearchParams(window.location.search);
     if (params.has('msg') || params.has('err')) {
       params.delete('msg');
       params.delete('err');
       var rest = params.toString();
-      window.history.replaceState(null, '',
-        window.location.pathname + (rest ? '?' + rest : '') + window.location.hash);
+      window.history.replaceState(
+        null,
+        '',
+        window.location.pathname + (rest ? '?' + rest : '') + window.location.hash
+      );
     }
   }
-
-  var SNOOZE_COOKIE = 'admin_snooze_initial_password';
-  // Matches the 200ms exit transition in app.css. Removing the node before the
-  // animation ends would make the toast vanish instead of fade.
-  var EXIT_MS = 200;
 
   function setSnooze(minutes) {
     var maxAge = Math.max(1, Math.round(minutes * 60));
     var secure = window.location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = SNOOZE_COOKIE + '=1; Path=/admin; Max-Age=' + maxAge +
-      '; SameSite=Strict' + secure;
+    document.cookie =
+      SNOOZE_COOKIE + '=1; Path=/admin; Max-Age=' + maxAge + '; SameSite=Strict' + secure;
   }
 
   var stack = document.getElementById('toasts');
   if (stack) {
-    // close(toast, byOperator) — a deliberate dismissal snoozes the reminder,
-    // and so does one that timed out after being on screen, if the toast asks
-    // for it. A reminder that reappears on every single page load is a
-    // reminder nobody reads.
+    // close(toast, byOperator)：手动关闭让「初始密码」提醒贪睡 10 分钟；自动
+    // 超时也贪睡，但只对声明了 data-snooze-on-timeout 的提示——同一条提醒每翻
+    // 一页弹一次，等于没人看。
     function close(toast, byOperator) {
-      if (!toast || toast.classList.contains('out')) return;
+      if (!toast || toast.classList.contains('is-out')) return;
 
       if (byOperator || toast.hasAttribute('data-snooze-on-timeout')) {
         var minutes = Number(toast.getAttribute('data-snooze'));
         if (minutes > 0) setSnooze(minutes);
       }
 
-      toast.classList.add('out');
-      window.setTimeout(function () { toast.remove(); }, EXIT_MS);
+      toast.classList.add('is-out');
+      window.setTimeout(function () {
+        if (toast.parentNode) toast.parentNode.removeChild(toast);
+      }, EXIT_MS);
     }
 
-    // arm wires a toast's data-timeout, pausing while the pointer or keyboard
-    // focus is inside it. A message that disappears mid-read is worse than one
-    // that lingers, and hovering is the usual signal of "I am reading this".
+    window.Toast = {
+      close: close
+    };
+
+    // arm 负责 data-timeout：指针或焦点在条内时暂停计时。读到一半消失比多留
+    // 一会儿更烦人。
     function arm(toast) {
       var remaining = Number(toast.getAttribute('data-timeout'));
       if (!isFinite(remaining) || remaining <= 0) return;
@@ -92,40 +102,256 @@
       if (button) close(button.closest('.toast'), true);
     });
 
-    // Escape dismisses the newest toast, which is what a keyboard user expects
-    // from a message that appears without being asked for.
-    document.addEventListener('keydown', function (event) {
-      if (event.key !== 'Escape') return;
-      var toasts = stack.querySelectorAll('.toast:not(.out)');
-      if (toasts.length) close(toasts[toasts.length - 1], true);
-    });
-
     Array.prototype.forEach.call(stack.querySelectorAll('.toast'), arm);
   }
 
-  // The avatar menu is a <details> element, which the browser opens but never
-  // closes on an outside click. Closing it here keeps it from covering the page
-  // after the operator moved on.
-  Array.prototype.forEach.call(document.querySelectorAll('details.menu'), function (menu) {
-    document.addEventListener('click', function (event) {
-      if (!menu.open) return;
-      if (!(event.target instanceof Node) || menu.contains(event.target)) return;
-      menu.open = false;
+  /* ------------------------------------------------------------ 侧栏与抽屉 */
+
+  // 滑动指示器：量出当前项的位置画一块底色，换页时它跟着走，而不是硬切一个
+  // 背景色。侧栏折叠、旋转屏幕、字体加载完成都会改变高度，所以要重量。
+  var nav = document.querySelector('.nav');
+  var indicator = document.querySelector('.nav__indicator');
+  var activeNav = document.querySelector('.nav__item.is-active');
+
+  function placeIndicator() {
+    if (!nav || !indicator || !activeNav) return;
+    var navBox = nav.getBoundingClientRect();
+    var itemBox = activeNav.getBoundingClientRect();
+    indicator.style.height = itemBox.height + 'px';
+    indicator.style.transform = 'translateY(' + (itemBox.top - navBox.top + nav.scrollTop) + 'px)';
+    indicator.classList.add('is-ready');
+  }
+
+  if (nav && indicator && activeNav) {
+    placeIndicator();
+    if (window.ResizeObserver) {
+      new ResizeObserver(placeIndicator).observe(activeNav);
+    } else {
+      window.addEventListener('resize', placeIndicator);
+    }
+    // 点另一项时先让指示器过去：跳转会清掉这页，返回时就不至于从旧位置跳一下。
+    nav.addEventListener('click', function (event) {
+      var item = event.target instanceof Element ? event.target.closest('.nav__item') : null;
+      if (!item || item === activeNav) return;
+      indicator.style.transform =
+        'translateY(' +
+        (item.getBoundingClientRect().top - nav.getBoundingClientRect().top + nav.scrollTop) +
+        'px)';
     });
-    menu.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape') menu.open = false;
+  }
+
+  // 折叠只留图标，状态记在本机：同一个人的下一次进来还是折叠的。
+  var collapseButton = document.querySelector('[data-nav-collapse]');
+  try {
+    if (localStorage.getItem('pavo.collapsed') === '1') root.classList.add('is-collapsed');
+  } catch (e) {}
+  if (collapseButton) {
+    collapseButton.addEventListener('click', function () {
+      var collapsed = root.classList.toggle('is-collapsed');
+      try {
+        localStorage.setItem('pavo.collapsed', collapsed ? '1' : '0');
+      } catch (e) {}
+      placeIndicator();
+    });
+  }
+
+  // 窄屏：侧栏是抽屉，点遮罩或按 Escape 收起。
+  var navToggle = document.querySelector('[data-nav-toggle]');
+  if (navToggle) {
+    navToggle.addEventListener('click', function () {
+      root.classList.toggle('is-nav-open');
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-nav-close]'), function (node) {
+    node.addEventListener('click', function () {
+      root.classList.remove('is-nav-open');
     });
   });
 
-  // Batch selection. The rows carry data-bulk-id instead of a name, and the
-  // list of ids is written into the form on submit. Doing it here rather than
-  // with the form="..." attribute keeps the submitted set identical to what the
-  // count says, and lets a selected row be tinted without a second selector.
-  //
-  // Every action is its own submit button (name="action"), so the operator
-  // clicks once instead of choosing from a dropdown and pressing "go". A form
-  // can hold several, which is why the buttons are collected rather than
-  // queried one at a time.
+  /* ---------------------------------------------------------------- 账号菜单 */
+
+  var userMenu = document.querySelector('[data-menu-open]');
+  var menu = document.getElementById('account-menu');
+  if (userMenu && menu) {
+    function setMenu(open) {
+      menu.classList.toggle('is-open', open);
+      userMenu.setAttribute('aria-expanded', String(open));
+    }
+    userMenu.addEventListener('click', function (event) {
+      event.stopPropagation();
+      setMenu(!menu.classList.contains('is-open'));
+    });
+    menu.addEventListener('click', function (event) {
+      // 表单里的按钮也要能点到，别顺手把菜单关掉又阻止提交
+      if (event.target instanceof Element && event.target.closest('form')) return;
+      event.stopPropagation();
+    });
+    document.addEventListener('click', function () {
+      if (menu.classList.contains('is-open')) setMenu(false);
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && menu.classList.contains('is-open')) {
+        setMenu(false);
+        userMenu.focus();
+      }
+    });
+  }
+
+  /* ---------------------------------------------------------------- 主题面板 */
+
+  var themeMount = document.querySelector('[data-theme-mount]');
+  if (themeMount && window.Theme) {
+    var themeTrigger = themeMount.querySelector('[data-theme-open]');
+    var themePanel = themeMount.querySelector('.theme-panel');
+    var hueSlider = themeMount.querySelector('.hue-slider:not(.glass-slider)');
+    var hueValue = themeMount.querySelector('[data-hue-value]');
+    var glassSlider = themeMount.querySelector('.glass-slider');
+    var glassValue = themeMount.querySelector('[data-glass-value]');
+    var modeButtons = themeMount.querySelectorAll('[data-mode]');
+    var presetButtons = themeMount.querySelectorAll('[data-hue]');
+    var resetButton = themeMount.querySelector('[data-theme-reset]');
+
+    function syncTheme() {
+      var mode = Theme.getMode();
+      var hue = Theme.getHue();
+      var glass = Theme.getGlass();
+
+      Array.prototype.forEach.call(modeButtons, function (button) {
+        button.classList.toggle('is-active', button.getAttribute('data-mode') === mode);
+      });
+      Array.prototype.forEach.call(presetButtons, function (button) {
+        button.classList.toggle('is-active', Number(button.getAttribute('data-hue')) === hue);
+      });
+
+      hueSlider.value = String(hue);
+      hueValue.textContent = String(hue);
+      glassSlider.value = String(glass);
+      glassValue.textContent = String(glass);
+    }
+
+    function setThemeOpen(open) {
+      themePanel.classList.toggle('is-open', open);
+      themeTrigger.classList.toggle('is-open', open);
+      themeTrigger.setAttribute('aria-expanded', String(open));
+    }
+
+    syncTheme();
+
+    themeTrigger.addEventListener('click', function (event) {
+      event.stopPropagation();
+      setThemeOpen(!themePanel.classList.contains('is-open'));
+    });
+    themePanel.addEventListener('click', function (event) {
+      event.stopPropagation();
+    });
+    document.addEventListener('click', function () {
+      if (themePanel.classList.contains('is-open')) setThemeOpen(false);
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && themePanel.classList.contains('is-open')) {
+        setThemeOpen(false);
+        themeTrigger.focus();
+      }
+    });
+
+    Array.prototype.forEach.call(modeButtons, function (button) {
+      button.addEventListener('click', function () {
+        Theme.setMode(button.getAttribute('data-mode'));
+      });
+    });
+    Array.prototype.forEach.call(presetButtons, function (button) {
+      button.addEventListener('click', function () {
+        Theme.setHue(button.getAttribute('data-hue'));
+      });
+    });
+
+    hueSlider.addEventListener('input', function () {
+      hueValue.textContent = String(Theme.applyHue(hueSlider.value));
+    });
+    hueSlider.addEventListener('change', function () {
+      Theme.setHue(hueSlider.value);
+    });
+    glassSlider.addEventListener('input', function () {
+      glassValue.textContent = String(Theme.applyGlass(glassSlider.value));
+    });
+    glassSlider.addEventListener('change', function () {
+      Theme.setGlass(glassSlider.value);
+    });
+    resetButton.addEventListener('click', function () {
+      Theme.reset();
+    });
+
+    window.addEventListener('themechange', syncTheme);
+  }
+
+  // 登录页右上角那枚明暗切换：图标由 CSS 按 data-theme 二选一，这里只切值。
+  Array.prototype.forEach.call(document.querySelectorAll('[data-theme-toggle]'), function (button) {
+    button.addEventListener('click', function () {
+      if (window.Theme) window.Theme.toggle();
+    });
+  });
+
+  /* -------------------------------------------------------------------- 弹窗 */
+
+  // 模板用 div + is-open 而不是原生 <dialog>：外观完全交给模板的样式，焦点与
+  // Escape 在这里补。
+  function openModal(id) {
+    var modal = document.getElementById(id);
+    if (!modal) return;
+    modal.classList.add('is-open');
+    modal.setAttribute('aria-hidden', 'false');
+    // 不指定的话浏览器聚焦第一个可聚焦节点——关闭按钮，回车就变成「关掉」
+    // 而不是「保存」。
+    var first = modal.querySelector('[data-autofocus]');
+    if (first) {
+      first.focus();
+    } else {
+      var panel = modal.querySelector('.modal__panel');
+      if (panel) panel.focus();
+    }
+  }
+
+  function closeModal(modal) {
+    modal.classList.remove('is-open');
+    modal.setAttribute('aria-hidden', 'true');
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('[data-modal-open]'), function (trigger) {
+    trigger.addEventListener('click', function () {
+      if (menu) {
+        menu.classList.remove('is-open');
+        userMenu.setAttribute('aria-expanded', 'false');
+      }
+      openModal(trigger.getAttribute('data-modal-open'));
+    });
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll('.modal'), function (modal) {
+    modal.addEventListener('click', function (event) {
+      var target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.hasAttribute('data-modal-close') || target.classList.contains('modal__backdrop')) {
+        closeModal(modal);
+        return;
+      }
+      // 点在面板外的留白（.modal 自身是网格容器）同样关掉
+      if (target === modal) closeModal(modal);
+    });
+  });
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return;
+    Array.prototype.forEach.call(document.querySelectorAll('.modal.is-open'), closeModal);
+    if (stack) {
+      var newest = stack.querySelector('.toast:not(.is-out)');
+      if (newest) close(newest, true);
+    }
+  });
+
+  /* ---------------------------------------------------------------- 批量选择 */
+
+  // 每行带 data-bulk-id，提交时把勾中的 id 写成隐藏域塞进表单。用 JS 收集而
+  // 不是 form="..." 属性，是为了让「已选 N 项」与真正提交的集合永远一致。
   Array.prototype.forEach.call(document.querySelectorAll('form[data-bulk]'), function (form) {
     var boxes = document.querySelectorAll('[data-bulk-id]');
     var submits = form.querySelectorAll('[data-bulk-submit]');
@@ -142,7 +368,9 @@
 
     function sync() {
       var chosen = checked();
-      if (count) count.textContent = chosen.length === 0 ? '未选中' : '已选 ' + chosen.length + ' 项';
+      if (count) {
+        count.textContent = chosen.length === 0 ? '未选中' : '已选 ' + chosen.length + ' 项';
+      }
       Array.prototype.forEach.call(submits, function (button) {
         button.disabled = chosen.length === 0;
       });
@@ -169,7 +397,7 @@
       });
     }
 
-    form.addEventListener('submit', function (event) {
+    form.addEventListener('submit', function () {
       Array.prototype.forEach.call(form.querySelectorAll('input[name="ids"]'), function (input) {
         input.remove();
       });
@@ -185,78 +413,51 @@
     sync();
   });
 
-  // The account settings dialog. <dialog> handles focus trapping, the backdrop
-  // and Escape by itself; this only wires the triggers.
-  Array.prototype.forEach.call(document.querySelectorAll('[data-dialog-open]'), function (trigger) {
-    trigger.addEventListener('click', function () {
-      var menu = trigger.closest('details');
-      if (menu) menu.open = false;
+  /* ------------------------------------------------------------ 评论正文展开 */
 
-      var dialog = document.getElementById(trigger.getAttribute('data-dialog-open'));
-      if (!dialog) return;
-      if (typeof dialog.showModal === 'function') {
-        dialog.showModal();
-        // Without this the browser focuses the first focusable node, which is
-        // the close button: Enter would dismiss the dialog instead of saving.
-        var first = dialog.querySelector('[data-autofocus]');
-        if (first) first.focus();
-      } else {
-        // Without <dialog> support, the settings are unreachable; say so
-        // rather than failing silently.
-        window.alert('当前浏览器不支持弹窗，请升级浏览器后重试。');
-      }
+  // 表格里三行截断，点一下看全文。不跳页是因为审阅最不需要的就是丢上下文。
+  Array.prototype.forEach.call(document.querySelectorAll('.comment-body'), function (body) {
+    body.addEventListener('click', function () {
+      body.classList.toggle('is-expanded');
     });
   });
 
-  Array.prototype.forEach.call(document.querySelectorAll('dialog.dialog'), function (dialog) {
-    Array.prototype.forEach.call(dialog.querySelectorAll('[data-dialog-close]'), function (button) {
-      button.addEventListener('click', function () { dialog.close(); });
-    });
-    // A click on the backdrop lands on the dialog element itself, outside its
-    // content box.
-    dialog.addEventListener('click', function (event) {
-      if (event.target !== dialog) return;
-      var box = dialog.getBoundingClientRect();
-      var inside = event.clientX >= box.left && event.clientX <= box.right &&
-        event.clientY >= box.top && event.clientY <= box.bottom;
-      if (!inside) dialog.close();
-    });
-  });
+  /* -------------------------------------------------------------- 站长令牌 */
 
-  // "随机生成" next to the owner-token field: 32 hex characters from
-  // crypto.getRandomValues, typed into the input rather than saved, so the
-  // operator still presses 保存 with the rest of the form.
-  document.addEventListener("click", function (event) {
+  document.addEventListener('click', function (event) {
     var target = event.target;
-    if (!target || !target.closest) return;
-    var button = target.closest("[data-generate-owner-key]");
+    if (!(target instanceof Element)) return;
+    var button = target.closest('[data-generate-owner-key]');
     if (!button) return;
 
     var row = button.parentElement;
-    var input = row ? row.querySelector("input") : null;
-    if (!input) return;
+    var input = row ? row.querySelector('input') : null;
+    if (!input || !window.crypto || !window.crypto.getRandomValues) return;
 
     var bytes = new Uint8Array(16);
-    crypto.getRandomValues(bytes);
-    var key = Array.prototype.map
+    window.crypto.getRandomValues(bytes);
+    input.value = Array.prototype.map
       .call(bytes, function (b) {
-        return ("0" + b.toString(16)).slice(-2);
+        return ('0' + b.toString(16)).slice(-2);
       })
-      .join("");
-    input.value = key;
+      .join('');
   });
 
-  // Destructive forms ask first. Declared here rather than with an inline
-  // onsubmit attribute so 'unsafe-inline' is not needed for scripts. A button
-  // can carry the question too: in a bulk bar only the delete button is
-  // destructive, and asking on every action would train the operator to click
-  // through the dialog.
-  document.addEventListener('submit', function (event) {
-    var form = event.target;
-    var message = form.getAttribute('data-confirm');
-    if (!message && event.submitter) {
-      message = event.submitter.getAttribute('data-confirm');
-    }
-    if (message && !window.confirm(message)) event.preventDefault();
-  }, true);
+  /* ------------------------------------------------------------ 破坏性操作确认 */
+
+  // 事件委托 + data-confirm，而不是内联 onsubmit：CSP 不必开 'unsafe-inline'。
+  // 按钮也能带这条属性——批量条里只有删除是危险的，每次点都问一遍会把人训成
+  // 「无脑确认」。
+  document.addEventListener(
+    'submit',
+    function (event) {
+      var form = event.target;
+      var message = form.getAttribute('data-confirm');
+      if (!message && event.submitter) {
+        message = event.submitter.getAttribute('data-confirm');
+      }
+      if (message && !window.confirm(message)) event.preventDefault();
+    },
+    true
+  );
 })();

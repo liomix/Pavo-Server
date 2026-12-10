@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
-	"github.com/liomix/astro-liomix-server/internal/platform/postgres"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/platform/postgres"
 )
 
 // PostgresRepository stores accounts and sessions in PostgreSQL.

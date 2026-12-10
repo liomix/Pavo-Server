@@ -1,37 +1,38 @@
 {{define "content"}}
-<div class="page-head">
+<div class="page-intro">
   <div>
-    <h1 class="page-head__title">邮箱管理</h1>
-    <p class="page-head__sub">SMTP 账号、发件人与通知开关都在这里；保存后下一封信就按新设置走。</p>
+    <h1 class="page-intro__title">邮箱管理</h1>
+    <p class="page-intro__sub">SMTP 账号、发件人与通知开关都在这里；保存后下一封信就按新设置走。</p>
   </div>
-  <div class="page-head__actions">
-    <button class="btn btn--primary" type="submit" form="mail-form">保存设置</button>
+  <div class="page-intro__actions">
+    <button class="btn btn--primary btn--sm" type="submit" form="mail-form">保存设置</button>
   </div>
 </div>
-<div class="grid grid--split">
+
+<div class="grid grid--2-1">
   <form class="stack" id="mail-form" method="post" action="/admin/mail">
     <input type="hidden" name="csrf" value="{{.CSRFToken}}">
 
-    <section class="panel">
-      <header class="panel__head">
+    <article class="card glass">
+      <div class="card__head">
         <div>
-          <h2 class="panel__title">SMTP 服务器</h2>
-          <p class="panel__sub">QQ / 163 邮箱这里填「授权码」，不是登录密码</p>
+          <h3 class="card__title">SMTP 服务器</h3>
+          <p class="card__sub">QQ / 163 邮箱这里填「授权码」，不是登录密码</p>
         </div>
-      </header>
-      <div class="panel__body">
-        <div class="field-trio">
+      </div>
+      <div class="card__body">
+        <div class="form-grid">
           <div class="field">
             <label class="field__label" for="mail-host">服务器地址</label>
             <input class="input" id="mail-host" name="host" value="{{.Mail.Host}}"
-                   autocomplete="off" spellcheck="false">
+                   autocomplete="off" spellcheck="false" placeholder="smtp.qq.com">
           </div>
           <div class="field">
             <label class="field__label" for="mail-port">端口</label>
             <input class="input" id="mail-port" name="port" type="number" min="1" max="65535"
                    value="{{.Mail.Port}}" required>
           </div>
-          <div class="field">
+          <div class="field field--full">
             <label class="field__label" for="mail-tls">加密方式</label>
             <select class="select" id="mail-tls" name="tls">
               <option value="auto" {{if eq .Mail.TLS "auto"}}selected{{end}}>自动（按端口）</option>
@@ -39,10 +40,8 @@
               <option value="starttls" {{if eq .Mail.TLS "starttls"}}selected{{end}}>STARTTLS</option>
               <option value="none" {{if eq .Mail.TLS "none"}}selected{{end}}>不加密</option>
             </select>
+            <span class="field__hint">「自动」= 465 用 SSL，其它端口用 STARTTLS。</span>
           </div>
-        </div>
-        <p class="field__hint">「自动」= 465 用 SSL，其它端口用 STARTTLS。</p>
-        <div class="field-pair field-pair--even">
           <div class="field">
             <label class="field__label" for="mail-username">用户名</label>
             <input class="input" id="mail-username" name="username" value="{{.Mail.Username}}"
@@ -51,21 +50,22 @@
           <div class="field">
             <label class="field__label" for="mail-password">密码 / 授权码</label>
             <input class="input" id="mail-password" name="password" type="password"
-                   autocomplete="new-password" placeholder="{{if .Mail.HasPassword}}已保存，留空不修改{{else}}SMTP 密码或授权码{{end}}">
+                   autocomplete="new-password"
+                   placeholder="{{if .Mail.HasPassword}}已保存，留空不修改{{else}}SMTP 密码或授权码{{end}}">
           </div>
         </div>
       </div>
-    </section>
+    </article>
 
-    <section class="panel">
-      <header class="panel__head">
+    <article class="card glass">
+      <div class="card__head">
         <div>
-          <h2 class="panel__title">发件人与收件人</h2>
-          <p class="panel__sub">收件人邮箱被对方服务器拒收，是最常见的发信失败</p>
+          <h3 class="card__title">发件人与收件人</h3>
+          <p class="card__sub">收件人邮箱被对方服务器拒收，是最常见的发信失败</p>
         </div>
-      </header>
-      <div class="panel__body">
-        <div class="field-pair field-pair--even">
+      </div>
+      <div class="card__body">
+        <div class="form-grid">
           <div class="field">
             <label class="field__label" for="mail-from">发件邮箱</label>
             <input class="input" id="mail-from" name="from" type="email" value="{{.Mail.From}}"
@@ -76,69 +76,76 @@
             <input class="input" id="mail-from-name" name="fromName" value="{{.Mail.FromName}}"
                    placeholder="站点名称" maxlength="80">
           </div>
-        </div>
-        <div class="field">
-          <label class="field__label" for="mail-admin-to">管理员收件邮箱</label>
-          <input class="input" id="mail-admin-to" name="adminTo"
-                 value="{{range $i, $to := .Mail.AdminTo}}{{if $i}}, {{end}}{{$to}}{{end}}"
-                 autocomplete="off" spellcheck="false">
-          <span class="field__hint">多个地址用逗号分隔；留空则只发回复提醒。</span>
+          <div class="field field--full">
+            <label class="field__label" for="mail-admin-to">管理员收件邮箱</label>
+            <input class="input" id="mail-admin-to" name="adminTo"
+                   value="{{range $i, $to := .Mail.AdminTo}}{{if $i}}, {{end}}{{$to}}{{end}}"
+                   autocomplete="off" spellcheck="false">
+            <span class="field__hint">多个地址用逗号分隔；留空则只发回复提醒。</span>
+          </div>
         </div>
       </div>
-    </section>
+    </article>
 
-    <section class="panel">
-      <header class="panel__head">
+    <article class="card glass">
+      <div class="card__head">
         <div>
-          <h2 class="panel__title">站长令牌</h2>
-          <p class="panel__sub">别人拿你的邮箱评论只能算访客；带上这个令牌才是站长</p>
+          <h3 class="card__title">站长令牌</h3>
+          <p class="card__sub">别人拿你的邮箱评论只能算访客；带上这个令牌才是站长</p>
         </div>
-      </header>
-      <div class="panel__body">
+      </div>
+      <div class="card__body">
         <div class="field">
           <label class="field__label" for="mail-owner-key">令牌</label>
-          <div class="field-inline">
-            <input class="input" id="mail-owner-key" name="ownerKey" value="{{.Mail.OwnerKey}}"
+          <div class="row gap-8">
+            <input class="input grow" id="mail-owner-key" name="ownerKey" value="{{.Mail.OwnerKey}}"
                    autocomplete="off" spellcheck="false">
-            <button class="btn btn--sm btn--outline" type="button" data-generate-owner-key>随机生成</button>
+            <button class="btn btn--glass btn--sm" type="button" data-generate-owner-key>随机生成</button>
           </div>
           <span class="field__hint">至少 16 位；留空则只认邮箱（不防冒充）。换过令牌后，浏览器里存的旧令牌要重新输入一次。</span>
         </div>
       </div>
-    </section>
+    </article>
 
-    <section class="panel">
-      <header class="panel__head">
+    <article class="card glass">
+      <div class="card__head">
         <div>
-          <h2 class="panel__title">通知开关</h2>
-          <p class="panel__sub">取消勾选就不再发这一类邮件；两个都关掉等于静音</p>
+          <h3 class="card__title">通知开关</h3>
+          <p class="card__sub">关掉就不再发这一类邮件；两个都关等于静音</p>
         </div>
-      </header>
-      <div class="panel__body">
-        <label class="switch">
-          <input class="check" type="checkbox" name="adminNotify" {{if .Mail.AdminNotify}}checked{{end}}>
-          <span>
-            <span class="switch__text">新评论提醒管理员</span>
-            <span class="switch__hint">每条通过审核的评论都发到上面的收件邮箱</span>
-          </span>
-        </label>
-        <label class="switch">
-          <input class="check" type="checkbox" name="replyNotify" {{if .Mail.ReplyNotify}}checked{{end}}>
-          <span>
-            <span class="switch__text">通知原评论作者</span>
-            <span class="switch__hint">只给填了邮箱的原作者发信；自己回复自己不发。</span>
-          </span>
-        </label>
       </div>
-    </section>
-    <section class="panel">
-      <header class="panel__head">
-        <div>
-          <h2 class="panel__title">邮件模板</h2>
-          <p class="panel__sub">留空用内置模板；填了就用你这一整段 HTML</p>
+      <div class="card__body">
+        <div class="switch-row">
+          <div class="switch-row__text">
+            <strong>新评论提醒管理员</strong>
+            <span>每条通过审核的评论都发到上面的收件邮箱</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" name="adminNotify" {{if .Mail.AdminNotify}}checked{{end}}>
+            <span class="switch__track"></span>
+          </label>
         </div>
-      </header>
-      <div class="panel__body">
+        <div class="switch-row">
+          <div class="switch-row__text">
+            <strong>通知原评论作者</strong>
+            <span>只给填了邮箱的原作者发信；自己回复自己不发</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" name="replyNotify" {{if .Mail.ReplyNotify}}checked{{end}}>
+            <span class="switch__track"></span>
+          </label>
+        </div>
+      </div>
+    </article>
+
+    <article class="card glass">
+      <div class="card__head">
+        <div>
+          <h3 class="card__title">邮件模板</h3>
+          <p class="card__sub">留空用内置模板；填了就用你这一整段 HTML</p>
+        </div>
+      </div>
+      <div class="card__body">
         <div class="field">
           <label class="field__label" for="mail-template-admin">新评论通知管理员</label>
           <textarea class="textarea" id="mail-template-admin" name="templateAdmin" rows="6"
@@ -149,7 +156,7 @@
           <textarea class="textarea" id="mail-template-reply" name="templateReply" rows="6"
                     spellcheck="false" placeholder="留空 = 使用内置模板">{{.Mail.TemplateReply}}</textarea>
         </div>
-        <div class="tokens">
+        <div class="row wrap gap-6 mt-2">
           <span class="field__hint">可用变量</span>
           <code class="chip">&#123;&#123;siteName&#125;&#125;</code>
           <code class="chip">&#123;&#123;siteURL&#125;&#125;</code>
@@ -162,21 +169,20 @@
           <code class="chip">&#123;&#123;body&#125;&#125;</code>
           <code class="chip">&#123;&#123;time&#125;&#125;</code>
         </div>
-        <p class="field__hint">变量会先做 HTML 转义再插入；正文换行要放在带 white-space:pre-wrap 的元素里才不会被折叠。纯文本客户端仍会收到内置的纯文本版本。</p>
+        <p class="field__hint mt-2">变量会先做 HTML 转义再插入；正文换行要放在带 white-space:pre-wrap 的元素里才不会被折叠。纯文本客户端仍会收到内置的纯文本版本。</p>
       </div>
-    </section>
-
+    </article>
   </form>
 
   <div class="stack">
-    <section class="panel">
-      <header class="panel__head">
+    <article class="card glass">
+      <div class="card__head">
         <div>
-          <h2 class="panel__title">测试发信</h2>
-          <p class="panel__sub">当场发一封；失败会直接报在这里，不写进队列</p>
+          <h3 class="card__title">测试发信</h3>
+          <p class="card__sub">当场发一封；失败会直接报在这里，不写进队列</p>
         </div>
-      </header>
-      <div class="panel__body">
+      </div>
+      <div class="card__body">
         <form method="post" action="/admin/mail/test">
           <input type="hidden" name="csrf" value="{{.CSRFToken}}">
           <div class="field">
@@ -184,49 +190,49 @@
             <input class="input" id="mail-test-to" name="to" type="email" required
                    autocomplete="off" spellcheck="false">
           </div>
-          <div class="cluster mt-3">
-            <button class="btn btn--outline" type="submit"
+          <div class="form-actions">
+            <button class="btn btn--primary btn--sm" type="submit"
                     {{if or (not .Mail.Host) (not .Mail.From)}}disabled{{end}}>发送测试邮件</button>
           </div>
           {{if or (not .Mail.Host) (not .Mail.From)}}
-          <p class="field__hint mt-2">先填好服务器地址和发件邮箱、保存，再来测。</p>
+          <p class="field__hint">先填好服务器地址和发件邮箱、保存，再来测。</p>
           {{else}}
-          <p class="field__hint mt-2">用的是已保存的设置；改了字段要先保存再测。收不到先翻垃圾箱——QQ / 163 要求发件邮箱与登录账号完全一致。</p>
+          <p class="field__hint">用的是已保存的设置；改了字段要先保存再测。收不到先翻垃圾箱——QQ / 163 要求发件邮箱与登录账号完全一致。</p>
           {{end}}
         </form>
       </div>
-    </section>
+    </article>
 
-    <section class="panel">
-      <header class="panel__head">
+    <article class="card glass">
+      <div class="card__head">
         <div>
-          <h2 class="panel__title">常见邮箱</h2>
-          <p class="panel__sub">照抄，密码换成授权码</p>
+          <h3 class="card__title">常见邮箱</h3>
+          <p class="card__sub">照抄，密码换成授权码</p>
         </div>
-      </header>
+      </div>
       <ul class="detail">
         <li class="detail__row">
           <span class="detail__key">QQ 邮箱</span>
-          <span class="mono">smtp.qq.com · 465 · SSL</span>
+          <span class="mono sm">smtp.qq.com · 465 · SSL</span>
         </li>
         <li class="detail__row">
           <span class="detail__key">163 / 126</span>
-          <span class="mono">smtp.163.com · 465 · SSL</span>
+          <span class="mono sm">smtp.163.com · 465 · SSL</span>
         </li>
         <li class="detail__row">
           <span class="detail__key">Gmail</span>
-          <span class="mono">smtp.gmail.com · 587 · STARTTLS</span>
+          <span class="mono sm">smtp.gmail.com · 587 · STARTTLS</span>
         </li>
         <li class="detail__row">
           <span class="detail__key">腾讯企业邮</span>
-          <span class="mono">smtp.exmail.qq.com · 465 · SSL</span>
+          <span class="mono sm">smtp.exmail.qq.com · 465 · SSL</span>
         </li>
         <li class="detail__row">
           <span class="detail__key">阿里企业邮</span>
-          <span class="mono">smtp.mxhichina.com · 465 · SSL</span>
+          <span class="mono sm">smtp.mxhichina.com · 465 · SSL</span>
         </li>
       </ul>
-    </section>
+    </article>
   </div>
 </div>
 {{end}}

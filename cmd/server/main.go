@@ -1,4 +1,4 @@
-// Command server runs the Astro Liomix blog API.
+// Command server runs the Pavo blog API.
 package main
 
 import (
@@ -13,18 +13,18 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/admin"
-	"github.com/liomix/astro-liomix-server/internal/comment"
-	"github.com/liomix/astro-liomix-server/internal/count"
-	"github.com/liomix/astro-liomix-server/internal/like"
-	"github.com/liomix/astro-liomix-server/internal/location"
-	"github.com/liomix/astro-liomix-server/internal/platform/amap"
-	"github.com/liomix/astro-liomix-server/internal/platform/audit"
-	"github.com/liomix/astro-liomix-server/internal/platform/config"
-	"github.com/liomix/astro-liomix-server/internal/platform/httpkit"
-	"github.com/liomix/astro-liomix-server/internal/platform/idempotency"
-	"github.com/liomix/astro-liomix-server/internal/platform/mail"
-	"github.com/liomix/astro-liomix-server/internal/platform/postgres"
+	"github.com/liomix/pavo-server/internal/admin"
+	"github.com/liomix/pavo-server/internal/comment"
+	"github.com/liomix/pavo-server/internal/count"
+	"github.com/liomix/pavo-server/internal/like"
+	"github.com/liomix/pavo-server/internal/location"
+	"github.com/liomix/pavo-server/internal/platform/amap"
+	"github.com/liomix/pavo-server/internal/platform/audit"
+	"github.com/liomix/pavo-server/internal/platform/config"
+	"github.com/liomix/pavo-server/internal/platform/httpkit"
+	"github.com/liomix/pavo-server/internal/platform/idempotency"
+	"github.com/liomix/pavo-server/internal/platform/mail"
+	"github.com/liomix/pavo-server/internal/platform/postgres"
 )
 
 // idempotencyRetention is how long a recorded key stays replayable. It has to
@@ -436,5 +436,5 @@ func newLogger(env string) *slog.Logger {
 		opts.Level = slog.LevelDebug
 		handler = slog.NewTextHandler(os.Stdout, opts)
 	}
-	return slog.New(handler).With(slog.String("service", "astro-liomix-server"))
+	return slog.New(handler).With(slog.String("service", "pavo-server"))
 }

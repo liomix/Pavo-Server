@@ -14,10 +14,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
-	"github.com/liomix/astro-liomix-server/internal/platform/audit"
-	"github.com/liomix/astro-liomix-server/internal/platform/httpkit"
-	"github.com/liomix/astro-liomix-server/internal/platform/idempotency"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/platform/audit"
+	"github.com/liomix/pavo-server/internal/platform/httpkit"
+	"github.com/liomix/pavo-server/internal/platform/idempotency"
 )
 
 // DefaultMaxBodyBytes caps request bodies. The largest legitimate payload is a

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/postgres"
-	"github.com/liomix/astro-liomix-server/internal/platform/postgres/postgrestest"
+	"github.com/liomix/pavo-server/internal/platform/postgres"
+	"github.com/liomix/pavo-server/internal/platform/postgres/postgrestest"
 )
 
 // newTestDB returns a pool for the development database. The migration runner is

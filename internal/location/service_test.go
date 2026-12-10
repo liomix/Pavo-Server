@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/location"
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/location"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
 )
 
 // stubLocator records how often it was asked and answers with a canned result.

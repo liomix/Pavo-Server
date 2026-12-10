@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/httpkit"
+	"github.com/liomix/pavo-server/internal/platform/httpkit"
 )
 
 // problemBody mirrors the RFC 9457 document every failure returns.

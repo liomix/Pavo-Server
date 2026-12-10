@@ -1,4 +1,4 @@
-module github.com/liomix/astro-liomix-server
+module github.com/liomix/pavo-server
 
 go 1.25.0
 

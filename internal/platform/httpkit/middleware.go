@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/id"
+	"github.com/liomix/pavo-server/internal/platform/id"
 )
 
 // requestIDHeader carries the correlation ID across hops and back to the client.

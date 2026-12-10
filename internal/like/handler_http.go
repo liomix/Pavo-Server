@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/httpkit"
+	"github.com/liomix/pavo-server/internal/platform/httpkit"
 )
 
 // VisitorHeader carries the opaque browser identifier on reads.

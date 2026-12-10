@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
 )
 
 // maxCacheEntries bounds the per-process cache. One entry is two strings and a

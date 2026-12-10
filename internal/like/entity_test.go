@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/liomix/astro-liomix-server/internal/like"
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/like"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
 )
 
 // validVisitor is a UUID-shaped identifier, the shape a browser mints.

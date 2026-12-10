@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/amap"
+	"github.com/liomix/pavo-server/internal/platform/amap"
 )
 
 // newTestClient points the client at a stub server and returns both.

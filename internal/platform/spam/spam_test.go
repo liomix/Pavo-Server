@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/spam"
+	"github.com/liomix/pavo-server/internal/platform/spam"
 )
 
 // browser is a User-Agent a real visitor has. Almost every rule that looks at

@@ -1,6 +1,6 @@
-# Astro Liomix Server
+# Pavo Server
 
-Astro Liomix 博客的 Go 后端。当前实现**评论**、**站点访问计数**与**管理员控制台**三块能力：标准库 `net/http` 的 REST API，按领域模块组织（`internal/comment`、`internal/count`、`internal/admin` 各自自带实体、用例、仓储与传输），数据存 **PostgreSQL**，表结构与索引由模块自带的迁移在启动时应用，测试覆盖完整。
+Pavo 博客的 Go 后端。当前实现**评论**、**站点访问计数**与**管理员控制台**三块能力：标准库 `net/http` 的 REST API，按领域模块组织（`internal/comment`、`internal/count`、`internal/admin` 各自自带实体、用例、仓储与传输），数据存 **PostgreSQL**，表结构与索引由模块自带的迁移在启动时应用，测试覆盖完整。
 
 ## 技术栈
 
@@ -14,15 +14,14 @@ Astro Liomix 博客的 Go 后端。当前实现**评论**、**站点访问计数
 
 ```bash
 # 0. 准备数据库（只需一次）。表与索引由服务启动时自动创建，库本身要自己建：
-#    psql -U postgres -c 'CREATE DATABASE "Blog"'
-#    注意加引号：不加引号 Postgres 会把库名折成小写 blog。
+#    psql -U postgres -c 'CREATE DATABASE pavo'
 #
-#    密码两种给法，任选其一：
-#      a) 写进 pgpass（推荐，psql 也认）：Windows 是
-#         %APPDATA%\postgresql\pgpass.conf，内容是 localhost:5432:*:postgres:<密码>
-#      b) 直接给完整连接串：DATABASE_URL=postgres://postgres:<密码>@localhost:5432/Blog?sslmode=disable
+#    密码走 pgpass（推荐，psql 也认）：Windows 是 %APPDATA%\postgresql\pgpass.conf，
+#    内容是 127.0.0.1:5433:*:Pavo:<密码>。也可以整串覆盖：
+#    DATABASE_URL=postgres://Pavo@127.0.0.1:5433/pavo?sslmode=disable
 
-# 1. 运行（默认监听 :8080；development 下不设 DATABASE_URL 就连本机 Blog 库）
+# 1. 运行（默认监听 :8080；development 下不设 DATABASE_URL 就连 pavo 库 ——
+#    开发库在另一台机器上，SSH 隧道把它的 5432 映射到本机 5433，隧道没开就是连接被拒）
 go run ./cmd/server
 
 # 带本地审核口令，能把刚发的评论审过（静态口令是应急通道）
@@ -54,7 +53,7 @@ make help     # 其余目标
 # 二进制的，只重启进程而不重编译等于没改。编译失败时旧进程继续服务，页面不会白。
 
 # 其他环境必须显式给库地址（不设会启动失败，而不是悄悄连 localhost）
-APP_ENV=production DATABASE_URL='postgres://blog:secret@db:5432/Blog?sslmode=disable' go run ./cmd/server
+APP_ENV=production DATABASE_URL='postgres://pavo_app:secret@db:5432/pavo?sslmode=disable' go run ./cmd/server
 ```
 
 验证：
@@ -242,7 +241,7 @@ cmd ──┬──▶ comment ──┬──┐
 
 ```
 账号：admin
-密码：astroadmin123
+密码：pavoadmin123
 ```
 
 登录页会直接显示这组初始凭据，直到密码被修改。它只出现在开发环境：生产不预置该账号、不保存明文、也不在登录页显示。这个账号被删除后，下次以开发环境启动会重新创建。
@@ -287,7 +286,7 @@ cmd ──┬──▶ comment ──┬──┐
 - **通知统一是弹窗**：页面顶部居中（`position: fixed`）的 toast，全部会自动收起——成功 5 秒、信息 8 秒、警告 10–12 秒、错误 10 秒。鼠标悬停或键盘聚焦时倒计时暂停，`Esc` 关闭最新一条，也可以点 `×`；页面里不再有内嵌横幅。
 - **自动收起不会替你静默提醒**：只有手动点 `×` 才会写 10 分钟的贪睡 cookie。倒计时结束只是收起这一条，下一次页面加载仍会重新出现——提醒的目的是被看到，不是被计时器吞掉。
 - **初始密码提醒**：`admin_accounts.password_is_initial` 为 true 时，每个页面都会弹一条提醒并带「去修改」链接，直到账号自己把密码改掉。管理员在控制台重置别人的密码会把它重新置为 true——目标用户仍然需要自己选一个密码。API 的账号对象也暴露 `passwordIsInitial`。
-- **开发环境的登录页会显示初始凭据**：当恰好一个账号还持有初始密码、且服务运行在开发环境时，登录页顶部直接显示「账号 admin / 初始密码 astroadmin123」。这是刻意的开发便利，登录页本身是未认证页面——**不要把开发环境的控制台暴露到公网**。
+- **开发环境的登录页会显示初始凭据**：当恰好一个账号还持有初始密码、且服务运行在开发环境时，登录页顶部直接显示「账号 admin / 初始密码 pavoadmin123」。这是刻意的开发便利，登录页本身是未认证页面——**不要把开发环境的控制台暴露到公网**。
 - **生产环境什么都不显示**：`APP_ENV=production` 时不预置默认账号、不写 `initial_password` 明文、登录页只给通用提示（账号由 `server admin create` 创建，忘记密码用 `server admin passwd` 重置）。
 - **改密后提醒消失**：改密会同时清掉 `initial_password` 明文与 `password_is_initial` 标记，提示和登录页的初始凭据展示一起停止。
 - **主题色是 `#37B880`**：`app.css` 顶部定义 `--brand-50…900` 八级色深，`--primary` 取 500，hover/active 取 600/700，浅色底和焦点环用同一色相的 `rgb(55 184 128 / …)`。组件只引用语义变量，改主题是改这一块。
@@ -315,7 +314,7 @@ cmd ──┬──▶ comment ──┬──┐
 | `HTTP_CORS_ORIGINS` | `*` | 允许跨源调用 API 的前端来源（逗号分隔，`*` 表示不限） |
 | `COMMENT_DEFAULT_PAGE_SIZE` | `20` | 列表默认页大小 |
 | `COMMENT_MAX_PAGE_SIZE` | `100` | 列表页大小硬上限 |
-| `DATABASE_URL` | development 下 `postgres://postgres@localhost:5432/Blog?sslmode=disable`，其他环境**必填** | 连接串；密码可留给 pgpass |
+| `DATABASE_URL` | development 下 `postgres://Pavo@127.0.0.1:5433/pavo?sslmode=disable`（SSH 隧道），其他环境**必填** | 连接串；密码可留给 pgpass |
 | `DATABASE_MAX_OPEN_CONNS` | `10` | 连接池上限 |
 | `DATABASE_MAX_IDLE_CONNS` | `5` | 空闲连接数，不得大于上限 |
 | `DATABASE_CONN_MAX_LIFETIME` | `30m` | 连接回收周期 |
@@ -335,7 +334,7 @@ cmd ──┬──▶ comment ──┬──┐
 | `MAIL_FROM` / `MAIL_FROM_NAME` | 空 / `SITE_NAME` | 同上，仅首次导入。发件人邮箱与显示名 |
 | `MAIL_ADMIN` | 空 | 同上，仅首次导入。管理员收件邮箱，多个用逗号分隔 |
 | `SITE_OWNER_EMAILS` | `liomix2077@qq.com` | 站长可用的评论地址，逗号分隔。**仅当地址命中且带了站长令牌**时，该评论才被记成站长评论（`author.isOwner`）——只填地址不算 |
-| `SITE_NAME` / `SITE_URL` | `Astro Liomix` / 空 | 邮件标题与正文里的站点名、文章链接前缀（仍来自环境变量） |
+| `SITE_NAME` / `SITE_URL` | `Pavo` / 空 | 邮件标题与正文里的站点名、文章链接前缀（仍来自环境变量） |
 | `AMAP_KEY` | 空 | 高德 Web 服务 Key。**为空时 `/api/v1/location/me` 根本不挂载**，前端欢迎卡片随之隐藏（定位完全按需） |
 | `AMAP_SECRET` | 空 | 高德**数字签名**的私钥。控制台给这个 Key 开了「数字签名」就必须填：请求串按参数名排序拼成 `k=v&k=v`，末尾直接接私钥做 MD5，再随请求带 `sig`。漏填高德会回 `INVALID_USER_SCODE` |
 | `SITE_LOCATION_LABEL` / `SITE_LOCATION_LAT` / `SITE_LOCATION_LNG` | `桂林市` / `25.465705` / `110.390477` | 站长所在位置：返回里的 `distanceKm` 是「访客城市中心 → 这里」的球面距离。默认值与前端 `welcomeConfig.siteLocation` 一致 |
@@ -399,7 +398,7 @@ cmd ──┬──▶ comment ──┬──┐
 - 评论数用一条 `GROUP BY` 聚合回答整批 slug，不靠 `len(List(...))`。
 - `timestamptz` 读出后统一转 UTC，接口的时间字符串不随服务器时区变化；Postgres 精度是微秒。
 - 连接串进日志前会脱敏（`postgres.Redact`），启动失败的错误里不会带密码。
-- 每个连接都带**服务端超时**：`statement_timeout=10s`、`lock_timeout=3s`、`idle_in_transaction_session_timeout=60s`，外加 `application_name=astro-liomix-server`（`pg_stat_activity` 里能认出是谁）。它们作为启动参数随连接串下发，不是连上之后 `SET` 一次——池里的连接一条都没 SET 过。连接串里已经写了的参数优先，运维想自己钉就用 DSN。
+- 每个连接都带**服务端超时**：`statement_timeout=10s`、`lock_timeout=3s`、`idle_in_transaction_session_timeout=60s`，外加 `application_name=pavo-server`（`pg_stat_activity` 里能认出是谁）。它们作为启动参数随连接串下发，不是连上之后 `SET` 一次——池里的连接一条都没 SET 过。连接串里已经写了的参数优先，运维想自己钉就用 DSN。
 - `created_at` / `updated_at` 有 `DEFAULT now()`。服务始终显式给值（时钟可注入才测得了时间相关的用例），默认值是给**别的写入方**用的：修复脚本、导入、`psql` 手敲。没有它，这些写入会卡在 `NOT NULL` 上，然后那个人从自己终端里抄一个时间进来——正是我们不信任的那个钟。
 - 表结构的设计理由写在库里（`COMMENT ON`），`\d+ comments` 就能回答「主键为什么是字符串」「这个索引服务哪条查询」，不用去翻文档或问人。
 - `post_views` 补了 `created_at`（原来只有 `updated_at`，「这篇文章第一次被读是什么时候」答不了）。存量行按 `updated_at` 回填——那是上界，不是真实首次时间；用 `now()` 回填等于声称所有文章都是今天第一次被读。
@@ -436,14 +435,14 @@ make lint    # golangci-lint（需先安装）
 make fmt     # gofmt 全量格式化
 ```
 
-集成测试直接用**开发库**（就是 `go run` 连的那个 `Blog`），没有第二个测试库要同步，也没有「跑之前先清空、跑完再补数据」的脚本：每个用例在自己的事务里跑，用例需要的空表也在事务里造，结束时回滚，开发数据一行不少。
+集成测试直接用**开发库**（就是 `go run` 连的那个 `pavo`），没有第二个测试库要同步，也没有「跑之前先清空、跑完再补数据」的脚本：每个用例在自己的事务里跑，用例需要的空表也在事务里造，结束时回滚，开发数据一行不少。
 
 ```bash
 # 连的就是开发库，密码同样走 pgpass
 APP_ENV=development go test ./...    # 等价于 make test
 
 # 想指到别处（比如另一台机器上的开发库）就换 DATABASE_URL
-DATABASE_URL='postgres://postgres@localhost:5432/Blog?sslmode=disable' make test
+DATABASE_URL='postgres://Pavo@127.0.0.1:5433/pavo?sslmode=disable' make test
 ```
 
 要点：

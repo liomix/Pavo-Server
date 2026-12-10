@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/httpkit"
+	"github.com/liomix/pavo-server/internal/platform/httpkit"
 )
 
 // nextRecorder counts how often the wrapped handler ran.

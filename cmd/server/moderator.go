@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/liomix/astro-liomix-server/internal/comment"
+	"github.com/liomix/pavo-server/internal/comment"
 )
 
 // reviewPolicy decides the initial state of a new comment.

@@ -12,9 +12,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/liomix/astro-liomix-server/internal/comment"
-	"github.com/liomix/astro-liomix-server/internal/platform/audit"
-	"github.com/liomix/astro-liomix-server/internal/platform/httpkit"
+	"github.com/liomix/pavo-server/internal/comment"
+	"github.com/liomix/pavo-server/internal/platform/audit"
+	"github.com/liomix/pavo-server/internal/platform/httpkit"
 )
 
 func discardLogger() *slog.Logger {

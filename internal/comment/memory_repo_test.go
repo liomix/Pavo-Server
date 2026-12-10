@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/comment"
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/comment"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
 )
 
 // memoryRepository is the store the HTTP tests run against.

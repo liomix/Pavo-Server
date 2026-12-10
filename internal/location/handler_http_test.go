@@ -8,8 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/liomix/astro-liomix-server/internal/location"
-	"github.com/liomix/astro-liomix-server/internal/platform/httpkit"
+	"github.com/liomix/pavo-server/internal/location"
+	"github.com/liomix/pavo-server/internal/platform/httpkit"
 )
 
 func discardLogger() *slog.Logger {

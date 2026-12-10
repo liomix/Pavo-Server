@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/liomix/astro-liomix-server/internal/admin"
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
-	"github.com/liomix/astro-liomix-server/internal/platform/audit"
+	"github.com/liomix/pavo-server/internal/admin"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/platform/audit"
 )
 
 // The development default administrator.
@@ -19,7 +19,7 @@ import (
 // the plaintext (see admin.WithPlaintextInitialPassword).
 const (
 	developmentAdminUsername = "admin"
-	developmentAdminPassword = "astroadmin123"
+	developmentAdminPassword = "pavoadmin123"
 )
 
 // seedDevelopmentAdmin makes sure the development database has the default

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/like"
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/like"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
 )
 
 // memoryRepository is the in-memory adapter the service tests run against. It

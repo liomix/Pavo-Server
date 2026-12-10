@@ -6,9 +6,9 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/apperr"
-	"github.com/liomix/astro-liomix-server/internal/platform/mail"
-	"github.com/liomix/astro-liomix-server/internal/platform/postgres/postgrestest"
+	"github.com/liomix/pavo-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/platform/mail"
+	"github.com/liomix/pavo-server/internal/platform/postgres/postgrestest"
 )
 
 // newStore returns a store backed by the development database, inside a
@@ -34,7 +34,7 @@ func complete() mail.Settings {
 		Username:      "blog@qq.com",
 		Password:      "app-token",
 		From:          "blog@qq.com",
-		FromName:      "Astro Liomix",
+		FromName:      "Pavo",
 		AdminTo:       []string{"owner@example.com", "second@example.com"},
 		ReplyNotify:   true,
 		AdminNotify:   true,

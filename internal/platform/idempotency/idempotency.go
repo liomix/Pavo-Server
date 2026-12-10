@@ -21,7 +21,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/postgres"
+	"github.com/liomix/pavo-server/internal/platform/postgres"
 )
 
 // Outcome is what Claim decided about the key.

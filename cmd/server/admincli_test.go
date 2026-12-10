@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/liomix/astro-liomix-server/internal/admin"
+	"github.com/liomix/pavo-server/internal/admin"
 )
 
 func TestChoosePasswordGeneratesUsableSecrets(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/liomix/astro-liomix-server/internal/platform/id"
+	"github.com/liomix/pavo-server/internal/platform/id"
 )
 
 func TestNewIsURLSafeAndUnique(t *testing.T) {
