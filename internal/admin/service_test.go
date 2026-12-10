@@ -349,7 +349,7 @@ func TestUpdateAccount(t *testing.T) {
 		t.Error("a no-op update changed updatedAt")
 	}
 
-	var disabled AccountStatus = StatusDisabled
+	disabled := StatusDisabled
 	if _, err := env.svc.UpdateAccount(ctx, ada.ID, UpdateAccountInput{Status: &disabled}, actorOf(ada)); !errors.Is(err, apperr.ErrConflict) {
 		t.Errorf("disabling oneself error = %v, want ErrConflict", err)
 	}

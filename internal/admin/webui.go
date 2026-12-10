@@ -70,7 +70,6 @@ var consoleAssets = loadConsoleAssets([]consoleAssetSpec{
 // leaving new markup paired with a stale stylesheet.
 var consoleAssetVersion = assetHash(assetBodies(consoleAssets)...)
 
-
 // Cookie and form names used by the console. They are unexported because no
 // other package should depend on the wire details of these pages.
 const (
@@ -234,7 +233,7 @@ func RegisterWebUI(mux *http.ServeMux, logger *slog.Logger, svc *Service, cfg We
 	if logger == nil {
 		logger = slog.Default()
 	}
-	u := &webUI{
+	ui := &webUI{
 		svc:                      svc,
 		moderation:               cfg.Moderation,
 		auditor:                  cfg.Auditor,
@@ -247,13 +246,13 @@ func RegisterWebUI(mux *http.ServeMux, logger *slog.Logger, svc *Service, cfg We
 
 	// One route for every embedded file. The name is looked up in consoleAssets,
 	// so an unknown path is a 404 rather than a peek at the embed FS.
-	mux.HandleFunc("GET /admin/assets/{name}", u.serveAsset)
+	mux.HandleFunc("GET /admin/assets/{name}", ui.serveAsset)
 
-	mux.HandleFunc("GET /admin", u.root)
-	mux.HandleFunc("GET /admin/{$}", u.root)
-	mux.HandleFunc("GET /admin/login", u.loginPage)
-	mux.HandleFunc("POST /admin/login", u.loginSubmit)
-	mux.HandleFunc("POST /admin/logout", u.withSession(u.logout))
+	mux.HandleFunc("GET /admin", ui.root)
+	mux.HandleFunc("GET /admin/{$}", ui.root)
+	mux.HandleFunc("GET /admin/login", ui.loginPage)
+	mux.HandleFunc("POST /admin/login", ui.loginSubmit)
+	mux.HandleFunc("POST /admin/logout", ui.withSession(ui.logout))
 
 	// The console manages exactly one account: the one signed in. Creating,
 	// disabling and deleting administrators is still available over the JSON
@@ -261,8 +260,8 @@ func RegisterWebUI(mux *http.ServeMux, logger *slog.Logger, svc *Service, cfg We
 	// management screen, and pretending otherwise invites mistakes.
 	// The settings live in a dialog on every page, so there is no page of their
 	// own; the two forms behind it still post here.
-	mux.HandleFunc("POST /admin/profile", u.withSession(u.profileSave))
-	mux.HandleFunc("POST /admin/profile/password", u.withSession(u.profilePassword))
+	mux.HandleFunc("POST /admin/profile", ui.withSession(ui.profileSave))
+	mux.HandleFunc("POST /admin/profile/password", ui.withSession(ui.profilePassword))
 	// Old links and bookmarks pointed here.
 	mux.HandleFunc("GET /admin/accounts", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/admin", http.StatusSeeOther)
@@ -271,67 +270,67 @@ func RegisterWebUI(mux *http.ServeMux, logger *slog.Logger, svc *Service, cfg We
 		http.Redirect(w, r, "/admin", http.StatusSeeOther)
 	})
 
-	mux.HandleFunc("GET /admin/audit", u.withSession(u.auditPage))
-	mux.HandleFunc("POST /admin/audit/bulk", u.withSession(u.auditBulk))
+	mux.HandleFunc("GET /admin/audit", ui.withSession(ui.auditPage))
+	mux.HandleFunc("POST /admin/audit/bulk", ui.withSession(ui.auditBulk))
 	if cfg.Mail != nil {
-		mux.HandleFunc("GET /admin/mail", u.withSession(u.mailPage))
-		mux.HandleFunc("POST /admin/mail", u.withSession(u.mailSave))
-		mux.HandleFunc("POST /admin/mail/test", u.withSession(u.mailTest))
+		mux.HandleFunc("GET /admin/mail", ui.withSession(ui.mailPage))
+		mux.HandleFunc("POST /admin/mail", ui.withSession(ui.mailSave))
+		mux.HandleFunc("POST /admin/mail/test", ui.withSession(ui.mailTest))
 	}
 
 	if cfg.Moderation != nil {
-		mux.HandleFunc("GET /admin/comments", u.withSession(u.commentsPage))
-		mux.HandleFunc("POST /admin/comments/{id}/status", u.withSession(u.commentStatus))
-		mux.HandleFunc("POST /admin/comments/{id}/delete", u.withSession(u.commentDelete))
-		mux.HandleFunc("POST /admin/comments/bulk", u.withSession(u.commentsBulk))
-		mux.HandleFunc("POST /admin/comments/policy", u.withSession(u.commentsPolicy))
+		mux.HandleFunc("GET /admin/comments", ui.withSession(ui.commentsPage))
+		mux.HandleFunc("POST /admin/comments/{id}/status", ui.withSession(ui.commentStatus))
+		mux.HandleFunc("POST /admin/comments/{id}/delete", ui.withSession(ui.commentDelete))
+		mux.HandleFunc("POST /admin/comments/bulk", ui.withSession(ui.commentsBulk))
+		mux.HandleFunc("POST /admin/comments/policy", ui.withSession(ui.commentsPolicy))
 	}
 }
 
 // root renders the dashboard, or the login form for a visitor.
-func (u *webUI) root(w http.ResponseWriter, r *http.Request) {
-	account, session, err := u.currentSession(r)
+func (ui *webUI) root(w http.ResponseWriter, r *http.Request) {
+	account, session, err := ui.currentSession(r)
 	if err != nil {
-		u.redirect(w, r, "/admin/login")
+		ui.redirect(w, r, "/admin/login")
 		return
 	}
-	if u.snoozed(r) {
+	if ui.snoozed(r) {
 		account = account.Clone()
 		account.PasswordInitial = false
 	}
-	u.dashboard(w, r, &Principal{Account: account, Session: session})
+	ui.dashboard(w, r, &Principal{Account: account, Session: session})
 }
 
 // dashboard is the landing page: what arrived, what is waiting, and what the
 // operator last did. It deliberately has no charts — four numbers and two lists
 // answer the questions a blog owner actually has.
-func (u *webUI) dashboard(w http.ResponseWriter, r *http.Request, p *Principal) {
+func (ui *webUI) dashboard(w http.ResponseWriter, r *http.Request, p *Principal) {
 	now := time.Now()
 	data := pageData{
 		Title: "首页", Nav: "home", Account: p.Account,
-		CSRFToken: u.csrfToken(w, r),
+		CSRFToken: ui.csrfToken(w, r),
 		Greeting:  greeting(now),
 		Date:      dateLine(now),
 	}
-	data.Flash, data.Error = u.notices(r)
+	data.Flash, data.Error = ui.notices(r)
 
-	if u.moderation != nil {
-		counts, err := u.moderation.Counts(r.Context(), ModerationQuery{})
+	if ui.moderation != nil {
+		counts, err := ui.moderation.Counts(r.Context(), ModerationQuery{})
 		if err != nil {
-			u.logger.WarnContext(r.Context(), "dashboard counts", slog.Any("error", err))
+			ui.logger.WarnContext(r.Context(), "dashboard counts", slog.Any("error", err))
 		}
 		data.Counts = counts
 
 		startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-		if today, err := u.moderation.CountSince(r.Context(), startOfDay); err != nil {
-			u.logger.WarnContext(r.Context(), "dashboard today count", slog.Any("error", err))
+		if today, err := ui.moderation.CountSince(r.Context(), startOfDay); err != nil {
+			ui.logger.WarnContext(r.Context(), "dashboard today count", slog.Any("error", err))
 		} else {
 			data.Today = today
 		}
 
-		page, err := u.moderation.List(r.Context(), ModerationQuery{Status: "pending", Limit: 5})
+		page, err := ui.moderation.List(r.Context(), ModerationQuery{Status: "pending", Limit: 5})
 		if err != nil {
-			u.logger.WarnContext(r.Context(), "dashboard pending list", slog.Any("error", err))
+			ui.logger.WarnContext(r.Context(), "dashboard pending list", slog.Any("error", err))
 		} else {
 			data.Recent = page.Items
 		}
@@ -339,22 +338,22 @@ func (u *webUI) dashboard(w http.ResponseWriter, r *http.Request, p *Principal) 
 
 	// Only sign-ins: the dashboard feed answers "who used this console", while
 	// the audit page keeps the full record of moderation.
-	if entries, _, err := u.svc.ListAuditLogs(r.Context(), audit.Query{Limit: 8, Action: actionLogin}); err != nil {
-		u.logger.WarnContext(r.Context(), "dashboard audit feed", slog.Any("error", err))
+	if entries, _, err := ui.svc.ListAuditLogs(r.Context(), audit.Query{Limit: 8, Action: actionLogin}); err != nil {
+		ui.logger.WarnContext(r.Context(), "dashboard audit feed", slog.Any("error", err))
 	} else {
 		data.Entries = entries
 	}
 
-	u.render(w, http.StatusOK, "dashboard", data)
+	ui.render(w, http.StatusOK, "dashboard", data)
 }
 
 // currentSession resolves the session cookie without writing a response.
-func (u *webUI) currentSession(r *http.Request) (*Account, *Session, error) {
+func (ui *webUI) currentSession(r *http.Request) (*Account, *Session, error) {
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil || cookie.Value == "" {
 		return nil, nil, apperr.ErrUnauthorized
 	}
-	return u.svc.Authenticate(r.Context(), cookie.Value)
+	return ui.svc.Authenticate(r.Context(), cookie.Value)
 }
 
 // withSession guards a page or form action with the console cookie.
@@ -362,15 +361,15 @@ func (u *webUI) currentSession(r *http.Request) (*Account, *Session, error) {
 // A missing or dead session redirects to the login form rather than answering
 // 401: a browser told "401" shows an empty page, while a redirect lands the
 // operator somewhere they can act.
-func (u *webUI) withSession(next func(http.ResponseWriter, *http.Request, *Principal)) http.HandlerFunc {
+func (ui *webUI) withSession(next func(http.ResponseWriter, *http.Request, *Principal)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		account, session, err := u.currentSession(r)
+		account, session, err := ui.currentSession(r)
 		if err != nil {
-			u.clearSessionCookie(w)
-			u.redirect(w, r, "/admin/login")
+			ui.clearSessionCookie(w)
+			ui.redirect(w, r, "/admin/login")
 			return
 		}
-		if u.snoozed(r) {
+		if ui.snoozed(r) {
 			// The reminder was dismissed a moment ago; the account still holds
 			// its initial password, but the console respects the dismissal
 			// until the cookie expires. Authentication itself is unchanged.
@@ -383,27 +382,27 @@ func (u *webUI) withSession(next func(http.ResponseWriter, *http.Request, *Princ
 
 // loginPage renders the form, or leaves an already signed-in operator where
 // they were going.
-func (u *webUI) loginPage(w http.ResponseWriter, r *http.Request) {
-	if _, _, err := u.currentSession(r); err == nil {
-		u.redirect(w, r, "/admin")
+func (ui *webUI) loginPage(w http.ResponseWriter, r *http.Request) {
+	if _, _, err := ui.currentSession(r); err == nil {
+		ui.redirect(w, r, "/admin")
 		return
 	}
-	u.render(w, http.StatusOK, "login", u.loginData(w, r))
+	ui.render(w, http.StatusOK, "login", ui.loginData(w, r))
 }
 
 // loginData builds the login page model, including the first-run hint.
-func (u *webUI) loginData(w http.ResponseWriter, r *http.Request) pageData {
+func (ui *webUI) loginData(w http.ResponseWriter, r *http.Request) pageData {
 	// The login page is where a sign-out and a self password change land, so it
 	// has to read the same ?msg/?err codes the other pages do; otherwise the
 	// redirect explains nothing.
-	flash, errText := u.notices(r)
-	data := pageData{Title: "登录", CSRFToken: u.csrfToken(w, r), Flash: flash, Error: errText}
+	flash, errText := ui.notices(r)
+	data := pageData{Title: "登录", CSRFToken: ui.csrfToken(w, r), Flash: flash, Error: errText}
 
-	snoozed := u.snoozed(r)
-	if u.showInitialCredentials && !snoozed {
-		username, password, ok, err := u.svc.InitialCredential(r.Context(), u.preferredInitialUsername)
+	snoozed := ui.snoozed(r)
+	if ui.showInitialCredentials && !snoozed {
+		username, password, ok, err := ui.svc.InitialCredential(r.Context(), ui.preferredInitialUsername)
 		if err != nil {
-			u.logger.WarnContext(r.Context(), "resolve initial credential", slog.Any("error", err))
+			ui.logger.WarnContext(r.Context(), "resolve initial credential", slog.Any("error", err))
 		} else if ok {
 			data.InitialUsername = username
 			data.InitialPassword = password
@@ -411,11 +410,11 @@ func (u *webUI) loginData(w http.ResponseWriter, r *http.Request) pageData {
 		}
 	}
 
-	hasAccounts, err := u.svc.HasAccounts(r.Context())
+	hasAccounts, err := ui.svc.HasAccounts(r.Context())
 	if err != nil {
 		// A failed count is not a reason to hide the form; the hint is simply
 		// omitted rather than guessed at.
-		u.logger.WarnContext(r.Context(), "check for administrator accounts", slog.Any("error", err))
+		ui.logger.WarnContext(r.Context(), "check for administrator accounts", slog.Any("error", err))
 		return data
 	}
 	if hasAccounts {
@@ -433,18 +432,18 @@ func (u *webUI) loginData(w http.ResponseWriter, r *http.Request) pageData {
 // The failure message is the same for an unknown account and a wrong password,
 // matching the API: the console must not become the place where usernames are
 // enumerated.
-func (u *webUI) loginSubmit(w http.ResponseWriter, r *http.Request) {
-	if !u.parseForm(w, r) {
-		u.renderLoginError(w, r, http.StatusBadRequest, "表单格式不正确，请重试。")
+func (ui *webUI) loginSubmit(w http.ResponseWriter, r *http.Request) {
+	if !ui.parseForm(w, r) {
+		ui.renderLoginError(w, r, http.StatusBadRequest, "表单格式不正确，请重试。")
 		return
 	}
-	if !u.csrfOK(r) {
-		u.renderLoginError(w, r, http.StatusForbidden, "表单已过期，请刷新页面后重试。")
+	if !ui.csrfOK(r) {
+		ui.renderLoginError(w, r, http.StatusForbidden, "表单已过期，请刷新页面后重试。")
 		return
 	}
 
 	ip, userAgent := requestOrigin(r)
-	_, session, token, err := u.svc.Login(r.Context(), LoginInput{
+	_, session, token, err := ui.svc.Login(r.Context(), LoginInput{
 		Username:  r.PostFormValue("username"),
 		Password:  r.PostFormValue("password"),
 		IP:        ip,
@@ -452,45 +451,45 @@ func (u *webUI) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		if errors.Is(err, apperr.ErrUnauthorized) {
-			u.renderLoginError(w, r, http.StatusUnauthorized, "用户名或密码不正确。")
+			ui.renderLoginError(w, r, http.StatusUnauthorized, "用户名或密码不正确。")
 			return
 		}
-		u.logger.ErrorContext(r.Context(), "console login", slog.Any("error", err))
-		u.renderLoginError(w, r, http.StatusInternalServerError, "登录失败，请稍后重试。")
+		ui.logger.ErrorContext(r.Context(), "console login", slog.Any("error", err))
+		ui.renderLoginError(w, r, http.StatusInternalServerError, "登录失败，请稍后重试。")
 		return
 	}
-	u.setSessionCookie(w, token, session.ExpiresAt)
-	u.redirect(w, r, "/admin")
+	ui.setSessionCookie(w, token, session.ExpiresAt)
+	ui.redirect(w, r, "/admin")
 }
 
 // renderLoginError re-renders the form with a message; the status is the one the
 // browser should show in devtools, not a redirect, so the back button behaves.
-func (u *webUI) renderLoginError(w http.ResponseWriter, r *http.Request, status int, message string) {
-	data := u.loginData(w, r)
+func (ui *webUI) renderLoginError(w http.ResponseWriter, r *http.Request, status int, message string) {
+	data := ui.loginData(w, r)
 	data.Error = message
-	u.render(w, status, "login", data)
+	ui.render(w, status, "login", data)
 }
 
 // logout revokes the session behind the cookie and clears it.
-func (u *webUI) logout(w http.ResponseWriter, r *http.Request, p *Principal) {
-	if !u.parseForm(w, r) || !u.csrfOK(r) {
-		u.clearSessionCookie(w)
-		u.redirect(w, r, "/admin/login")
+func (ui *webUI) logout(w http.ResponseWriter, r *http.Request, p *Principal) {
+	if !ui.parseForm(w, r) || !ui.csrfOK(r) {
+		ui.clearSessionCookie(w)
+		ui.redirect(w, r, "/admin/login")
 		return
 	}
-	if err := u.svc.Logout(r.Context(), p.Session.ID, u.actor(r, p)); err != nil && !errors.Is(err, apperr.ErrNotFound) {
-		u.logger.WarnContext(r.Context(), "console logout", slog.Any("error", err))
+	if err := ui.svc.Logout(r.Context(), p.Session.ID, ui.actor(r, p)); err != nil && !errors.Is(err, apperr.ErrNotFound) {
+		ui.logger.WarnContext(r.Context(), "console logout", slog.Any("error", err))
 	}
-	u.clearSessionCookie(w)
-	u.redirect(w, r, "/admin/login?msg=logged_out")
+	ui.clearSessionCookie(w)
+	ui.redirect(w, r, "/admin/login?msg=logged_out")
 }
 
 // commentsPage lists one moderation state.
-func (u *webUI) commentsPage(w http.ResponseWriter, r *http.Request, p *Principal) {
-	if u.moderation == nil {
-		u.render(w, http.StatusNotImplemented, "comments", pageData{
+func (ui *webUI) commentsPage(w http.ResponseWriter, r *http.Request, p *Principal) {
+	if ui.moderation == nil {
+		ui.render(w, http.StatusNotImplemented, "comments", pageData{
 			Title: "评论审核", Nav: "comments", Account: p.Account,
-			CSRFToken: u.csrfToken(w, r), Error: "未配置评论模块。",
+			CSRFToken: ui.csrfToken(w, r), Error: "未配置评论模块。",
 		})
 		return
 	}
@@ -500,9 +499,9 @@ func (u *webUI) commentsPage(w http.ResponseWriter, r *http.Request, p *Principa
 		status = "pending"
 	}
 	if !validModerationStatus(status) {
-		u.render(w, http.StatusBadRequest, "comments", pageData{
+		ui.render(w, http.StatusBadRequest, "comments", pageData{
 			Title: "评论审核", Nav: "comments", Account: p.Account,
-			CSRFToken: u.csrfToken(w, r), Statuses: moderationStatuses, Status: "pending",
+			CSRFToken: ui.csrfToken(w, r), Statuses: moderationStatuses, Status: "pending",
 			Error: "状态不合法。",
 		})
 		return
@@ -516,17 +515,17 @@ func (u *webUI) commentsPage(w http.ResponseWriter, r *http.Request, p *Principa
 		keyword = string([]rune(keyword)[:maxSearchKeyword])
 	}
 
-	page, err := u.moderation.List(r.Context(), ModerationQuery{
+	page, err := ui.moderation.List(r.Context(), ModerationQuery{
 		Status:  status,
 		Keyword: keyword,
 		Limit:   webUIPageSize,
 		Cursor:  strings.TrimSpace(r.URL.Query().Get("cursor")),
 	})
 	if err != nil {
-		u.logger.ErrorContext(r.Context(), "console list comments", slog.Any("error", err))
-		u.render(w, http.StatusInternalServerError, "comments", pageData{
+		ui.logger.ErrorContext(r.Context(), "console list comments", slog.Any("error", err))
+		ui.render(w, http.StatusInternalServerError, "comments", pageData{
 			Title: "评论审核", Nav: "comments", Account: p.Account,
-			CSRFToken: u.csrfToken(w, r), Statuses: moderationStatuses, Status: status,
+			CSRFToken: ui.csrfToken(w, r), Statuses: moderationStatuses, Status: status,
 			Keyword: keyword,
 			Error:   "读取评论失败，请查看服务日志。",
 		})
@@ -536,23 +535,23 @@ func (u *webUI) commentsPage(w http.ResponseWriter, r *http.Request, p *Principa
 	// The counts describe the same filter as the rows above them. A failure
 	// here is not worth failing the page for: the queue still works without
 	// the numbers.
-	counts, err := u.moderation.Counts(r.Context(), ModerationQuery{Keyword: keyword})
+	counts, err := ui.moderation.Counts(r.Context(), ModerationQuery{Keyword: keyword})
 	if err != nil {
-		u.logger.WarnContext(r.Context(), "console count comments", slog.Any("error", err))
+		ui.logger.WarnContext(r.Context(), "console count comments", slog.Any("error", err))
 		counts = nil
 	}
 
 	// The policy is read after the list, so a failure to read it cannot cost the
 	// operator the queue: an unknown switch reads as "review required".
-	policy, err := u.svc.CommentPolicy(r.Context())
+	policy, err := ui.svc.CommentPolicy(r.Context())
 	if err != nil {
-		u.logger.WarnContext(r.Context(), "read comment policy", slog.Any("error", err))
+		ui.logger.WarnContext(r.Context(), "read comment policy", slog.Any("error", err))
 	}
 
-	flash, errText := u.notices(r)
-	u.render(w, http.StatusOK, "comments", pageData{
+	flash, errText := ui.notices(r)
+	ui.render(w, http.StatusOK, "comments", pageData{
 		Title: "评论审核", Nav: "comments", Account: p.Account,
-		CSRFToken: u.csrfToken(w, r),
+		CSRFToken: ui.csrfToken(w, r),
 		Flash:     flash, Error: errText,
 		Statuses: moderationStatuses, Status: status,
 		Comments: page.Items, NextCursor: page.NextCursor,
@@ -566,77 +565,77 @@ func (u *webUI) commentsPage(w http.ResponseWriter, r *http.Request, p *Principa
 // It is a form rather than a bare link so a prefetching browser cannot publish
 // without a click, and it carries no state of its own: the switch is the only
 // field, and its absence means "off".
-func (u *webUI) commentsPolicy(w http.ResponseWriter, r *http.Request, p *Principal) {
-	if !u.parseForm(w, r) || !u.csrfOK(r) {
-		u.redirect(w, r, "/admin/comments?err=csrf")
+func (ui *webUI) commentsPolicy(w http.ResponseWriter, r *http.Request, p *Principal) {
+	if !ui.parseForm(w, r) || !ui.csrfOK(r) {
+		ui.redirect(w, r, "/admin/comments?err=csrf")
 		return
 	}
 	policy := CommentPolicy{AutoApprove: r.PostFormValue("autoApprove") != ""}
-	if err := u.svc.SetCommentPolicy(r.Context(), policy, u.actor(r, p)); err != nil {
-		u.logger.ErrorContext(r.Context(), "save comment policy", slog.Any("error", err))
-		u.redirect(w, r, "/admin/comments?err=error")
+	if err := ui.svc.SetCommentPolicy(r.Context(), policy, ui.actor(r, p)); err != nil {
+		ui.logger.ErrorContext(r.Context(), "save comment policy", slog.Any("error", err))
+		ui.redirect(w, r, "/admin/comments?err=error")
 		return
 	}
-	u.redirect(w, r, "/admin/comments?msg=policy_saved")
+	ui.redirect(w, r, "/admin/comments?msg=policy_saved")
 }
 
 // commentStatus applies one moderation decision and records who made it.
-func (u *webUI) commentStatus(w http.ResponseWriter, r *http.Request, p *Principal) {
-	if !u.parseForm(w, r) || !u.csrfOK(r) {
-		u.redirect(w, r, "/admin/comments?err=csrf")
+func (ui *webUI) commentStatus(w http.ResponseWriter, r *http.Request, p *Principal) {
+	if !ui.parseForm(w, r) || !ui.csrfOK(r) {
+		ui.redirect(w, r, "/admin/comments?err=csrf")
 		return
 	}
 	status := r.PostFormValue("status")
-	filter := u.returnFilter(r)
-	keyword := u.returnKeyword(r)
+	filter := ui.returnFilter(r)
+	keyword := ui.returnKeyword(r)
 	if !validModerationStatus(status) {
-		u.redirect(w, r, commentsPath(filter, keyword, "err", "bad_request"))
+		ui.redirect(w, r, commentsPath(filter, keyword, "err", "bad_request"))
 		return
 	}
 
-	comment, err := u.moderation.SetStatus(r.Context(), r.PathValue("id"), status)
+	comment, err := ui.moderation.SetStatus(r.Context(), r.PathValue("id"), status)
 	if err != nil {
-		u.redirect(w, r, commentsPath(filter, keyword, "err", u.moderationErrorCode(err)))
+		ui.redirect(w, r, commentsPath(filter, keyword, "err", ui.moderationErrorCode(err)))
 		return
 	}
-	u.record(r, p, "comment.moderate", "comment", comment.ID, map[string]any{
+	ui.record(r, p, "comment.moderate", "comment", comment.ID, map[string]any{
 		"postSlug": comment.PostSlug,
 		"status":   comment.Status,
 	})
-	u.redirect(w, r, commentsPath(filter, keyword, "msg", "moderated"))
+	ui.redirect(w, r, commentsPath(filter, keyword, "msg", "moderated"))
 }
 
 // commentDelete removes a comment and its replies.
-func (u *webUI) commentDelete(w http.ResponseWriter, r *http.Request, p *Principal) {
-	if !u.parseForm(w, r) || !u.csrfOK(r) {
-		u.redirect(w, r, "/admin/comments?err=csrf")
+func (ui *webUI) commentDelete(w http.ResponseWriter, r *http.Request, p *Principal) {
+	if !ui.parseForm(w, r) || !ui.csrfOK(r) {
+		ui.redirect(w, r, "/admin/comments?err=csrf")
 		return
 	}
-	filter := u.returnFilter(r)
-	keyword := u.returnKeyword(r)
+	filter := ui.returnFilter(r)
+	keyword := ui.returnKeyword(r)
 	id := r.PathValue("id")
-	if err := u.moderation.Delete(r.Context(), id); err != nil {
-		u.redirect(w, r, commentsPath(filter, keyword, "err", u.moderationErrorCode(err)))
+	if err := ui.moderation.Delete(r.Context(), id); err != nil {
+		ui.redirect(w, r, commentsPath(filter, keyword, "err", ui.moderationErrorCode(err)))
 		return
 	}
-	u.record(r, p, "comment.delete", "comment", id, nil)
-	u.redirect(w, r, commentsPath(filter, keyword, "msg", "deleted"))
+	ui.record(r, p, "comment.delete", "comment", id, nil)
+	ui.redirect(w, r, commentsPath(filter, keyword, "msg", "deleted"))
 }
 
 // commentsBulk applies one moderation decision to every selected comment.
 //
 // One endpoint rather than one per action: the decision is a parameter, so the
 // audit detail and the redirect are written once instead of four times.
-func (u *webUI) commentsBulk(w http.ResponseWriter, r *http.Request, p *Principal) {
-	if !u.parseForm(w, r) || !u.csrfOK(r) {
-		u.redirect(w, r, "/admin/comments?err=csrf")
+func (ui *webUI) commentsBulk(w http.ResponseWriter, r *http.Request, p *Principal) {
+	if !ui.parseForm(w, r) || !ui.csrfOK(r) {
+		ui.redirect(w, r, "/admin/comments?err=csrf")
 		return
 	}
-	filter := u.returnFilter(r)
-	keyword := u.returnKeyword(r)
+	filter := ui.returnFilter(r)
+	keyword := ui.returnKeyword(r)
 	ids := r.PostForm["ids"]
 	if len(ids) == 0 {
-		u.redirect(w, r, commentsPath(filter, keyword, "err", "no_selection"))
+		ui.redirect(w, r, commentsPath(filter, keyword, "err", "no_selection"))
 		return
 	}
 
@@ -648,75 +647,75 @@ func (u *webUI) commentsBulk(w http.ResponseWriter, r *http.Request, p *Principa
 	switch action {
 	case "approve", "reject", "spam":
 		status := map[string]string{"approve": "approved", "reject": "rejected", "spam": "spam"}[action]
-		affected, err = u.moderation.BulkSetStatus(r.Context(), ids, status)
+		affected, err = ui.moderation.BulkSetStatus(r.Context(), ids, status)
 	case "delete":
-		affected, err = u.moderation.BulkDelete(r.Context(), ids)
+		affected, err = ui.moderation.BulkDelete(r.Context(), ids)
 	default:
-		u.redirect(w, r, commentsPath(filter, keyword, "err", "bad_request"))
+		ui.redirect(w, r, commentsPath(filter, keyword, "err", "bad_request"))
 		return
 	}
 	if err != nil {
-		u.redirect(w, r, commentsPath(filter, keyword, "err", u.moderationErrorCode(err)))
+		ui.redirect(w, r, commentsPath(filter, keyword, "err", ui.moderationErrorCode(err)))
 		return
 	}
 
-	u.record(r, p, "comment.bulk."+action, "comment", "", map[string]any{
+	ui.record(r, p, "comment.bulk."+action, "comment", "", map[string]any{
 		"requested": len(ids),
 		"affected":  affected,
 	})
-	u.redirect(w, r, commentsPath(filter, keyword, "msg", "bulk_done"))
+	ui.redirect(w, r, commentsPath(filter, keyword, "msg", "bulk_done"))
 }
 
 // profileSave updates the display name, the only account field that is editable
 // without touching a credential.
-func (u *webUI) profileSave(w http.ResponseWriter, r *http.Request, p *Principal) {
-	if !u.parseForm(w, r) || !u.csrfOK(r) {
-		u.redirect(w, r, "/admin?err=csrf")
+func (ui *webUI) profileSave(w http.ResponseWriter, r *http.Request, p *Principal) {
+	if !ui.parseForm(w, r) || !ui.csrfOK(r) {
+		ui.redirect(w, r, "/admin?err=csrf")
 		return
 	}
 	displayName := strings.TrimSpace(r.PostFormValue("displayName"))
-	if _, err := u.svc.UpdateAccount(r.Context(), p.Account.ID, UpdateAccountInput{
+	if _, err := ui.svc.UpdateAccount(r.Context(), p.Account.ID, UpdateAccountInput{
 		DisplayName: &displayName,
-	}, u.actor(r, p)); err != nil {
-		u.redirect(w, r, "/admin?err="+u.accountErrorCode(err))
+	}, ui.actor(r, p)); err != nil {
+		ui.redirect(w, r, "/admin?err="+ui.accountErrorCode(err))
 		return
 	}
-	u.redirect(w, r, "/admin?msg=profile_saved")
+	ui.redirect(w, r, "/admin?msg=profile_saved")
 }
 
 // profilePassword changes the signed-in account's password and signs it out.
-func (u *webUI) profilePassword(w http.ResponseWriter, r *http.Request, p *Principal) {
-	if !u.parseForm(w, r) || !u.csrfOK(r) {
-		u.redirect(w, r, "/admin?err=csrf")
+func (ui *webUI) profilePassword(w http.ResponseWriter, r *http.Request, p *Principal) {
+	if !ui.parseForm(w, r) || !ui.csrfOK(r) {
+		ui.redirect(w, r, "/admin?err=csrf")
 		return
 	}
-	err := u.svc.ChangePassword(r.Context(), p.Account.ID, ChangePasswordInput{
+	err := ui.svc.ChangePassword(r.Context(), p.Account.ID, ChangePasswordInput{
 		CurrentPassword: r.PostFormValue("currentPassword"),
 		NewPassword:     r.PostFormValue("password"),
-	}, u.actor(r, p))
+	}, ui.actor(r, p))
 	if err != nil {
-		u.redirect(w, r, "/admin?err="+u.accountErrorCode(err))
+		ui.redirect(w, r, "/admin?err="+ui.accountErrorCode(err))
 		return
 	}
 	// The change revoked every session of the account, including this one.
-	u.clearSessionCookie(w)
-	u.redirect(w, r, "/admin/login?msg=password_changed")
+	ui.clearSessionCookie(w)
+	ui.redirect(w, r, "/admin/login?msg=password_changed")
 }
 
 // mailPage shows the outbound-mail settings. Everything on it is editable: the
 // SMTP account, the sender, the recipients and the two notices. A deployment
 // that configured mail through the environment has those values imported once
 // at startup, and the page owns them afterwards.
-func (u *webUI) mailPage(w http.ResponseWriter, r *http.Request, p *Principal) {
-	settings, err := u.mail.Settings(r.Context())
+func (ui *webUI) mailPage(w http.ResponseWriter, r *http.Request, p *Principal) {
+	settings, err := ui.mail.Settings(r.Context())
 	if err != nil {
-		u.logger.ErrorContext(r.Context(), "read mail settings", slog.Any("error", err))
+		ui.logger.ErrorContext(r.Context(), "read mail settings", slog.Any("error", err))
 		settings = MailSettings{Port: 587, TLS: "auto"}
 	}
-	flash, errText := u.notices(r)
-	u.render(w, http.StatusOK, "mail", pageData{
+	flash, errText := ui.notices(r)
+	ui.render(w, http.StatusOK, "mail", pageData{
 		Title: "邮箱管理", Nav: "mail", Account: p.Account,
-		CSRFToken: u.csrfToken(w, r),
+		CSRFToken: ui.csrfToken(w, r),
 		Flash:     flash, Error: errText,
 		Mail: settings,
 	})
@@ -727,14 +726,14 @@ func (u *webUI) mailPage(w http.ResponseWriter, r *http.Request, p *Principal) {
 // The password field is write-only: the page never receives the stored value,
 // so an empty box means "keep it" rather than "erase it", and clearing it has
 // to be a deliberate act on the field itself.
-func (u *webUI) mailSave(w http.ResponseWriter, r *http.Request, p *Principal) {
-	if !u.parseForm(w, r) || !u.csrfOK(r) {
-		u.redirect(w, r, "/admin/mail?err=csrf")
+func (ui *webUI) mailSave(w http.ResponseWriter, r *http.Request, p *Principal) {
+	if !ui.parseForm(w, r) || !ui.csrfOK(r) {
+		ui.redirect(w, r, "/admin/mail?err=csrf")
 		return
 	}
 	// The stored password is fetched only to keep the page's "已保存" hint
 	// truthful when a save is rejected and the form is rendered again.
-	stored, _ := u.mail.Settings(r.Context())
+	stored, _ := ui.mail.Settings(r.Context())
 
 	port, portErr := strconv.Atoi(strings.TrimSpace(r.PostFormValue("port")))
 	in := MailSettings{
@@ -758,23 +757,23 @@ func (u *webUI) mailSave(w http.ResponseWriter, r *http.Request, p *Principal) {
 		// A rejected save re-renders the form with what was typed. Throwing the
 		// operator back to an empty page over a typo is how "it won't save"
 		// happens.
-		u.mailFormError(w, r, p, in, "端口要填数字，通常是 465（SSL）或 587（STARTTLS）。")
+		ui.mailFormError(w, r, p, in, "端口要填数字，通常是 465（SSL）或 587（STARTTLS）。")
 		return
 	}
 	// A short key is worse than none: it invites the owner to believe the badge
 	// is protected when the value could be guessed.
 	if in.OwnerKey != "" && len([]rune(in.OwnerKey)) < minOwnerKeyLength {
-		u.mailFormError(w, r, p, in, "站长令牌至少 16 位，短了不如不设。")
+		ui.mailFormError(w, r, p, in, "站长令牌至少 16 位，短了不如不设。")
 		return
 	}
-	if err := u.mail.SaveSettings(r.Context(), in); err != nil {
-		u.logger.WarnContext(r.Context(), "save mail settings", slog.Any("error", err))
-		u.mailFormError(w, r, p, in, mailValidationText(err))
+	if err := ui.mail.SaveSettings(r.Context(), in); err != nil {
+		ui.logger.WarnContext(r.Context(), "save mail settings", slog.Any("error", err))
+		ui.mailFormError(w, r, p, in, mailValidationText(err))
 		return
 	}
 	// The credential is never written to the trail; what an auditor needs is
 	// that it changed, not what it became.
-	u.record(r, p, actionSettingsUpdate, "settings", "mail", map[string]any{
+	ui.record(r, p, actionSettingsUpdate, "settings", "mail", map[string]any{
 		"host":            in.Host,
 		"port":            in.Port,
 		"tls":             in.TLS,
@@ -784,16 +783,16 @@ func (u *webUI) mailSave(w http.ResponseWriter, r *http.Request, p *Principal) {
 		"adminNotify":     in.AdminNotify,
 		"passwordChanged": in.Password != "",
 	})
-	u.redirect(w, r, "/admin/mail?msg=mail_saved")
+	ui.redirect(w, r, "/admin/mail?msg=mail_saved")
 }
 
 // mailFormError renders the settings form again with the submitted values and
 // the reason they were refused, so a typo never costs the operator the rest of
 // the form.
-func (u *webUI) mailFormError(w http.ResponseWriter, r *http.Request, p *Principal, in MailSettings, message string) {
-	u.render(w, http.StatusBadRequest, "mail", pageData{
+func (ui *webUI) mailFormError(w http.ResponseWriter, r *http.Request, p *Principal, in MailSettings, message string) {
+	ui.render(w, http.StatusBadRequest, "mail", pageData{
 		Title: "邮箱管理", Nav: "mail", Account: p.Account,
-		CSRFToken: u.csrfToken(w, r),
+		CSRFToken: ui.csrfToken(w, r),
 		Error:     message,
 		Mail:      in,
 	})
@@ -820,31 +819,31 @@ func mailValidationText(err error) string {
 
 // mailTest sends one message before answering, so a wrong password is a message
 // on this page rather than a warning in a log nobody is reading.
-func (u *webUI) mailTest(w http.ResponseWriter, r *http.Request, p *Principal) {
-	if !u.parseForm(w, r) || !u.csrfOK(r) {
-		u.redirect(w, r, "/admin/mail?err=csrf")
+func (ui *webUI) mailTest(w http.ResponseWriter, r *http.Request, p *Principal) {
+	if !ui.parseForm(w, r) || !ui.csrfOK(r) {
+		ui.redirect(w, r, "/admin/mail?err=csrf")
 		return
 	}
 	to := strings.TrimSpace(r.PostFormValue("to"))
 	if to == "" {
-		u.redirect(w, r, "/admin/mail?err=bad_request")
+		ui.redirect(w, r, "/admin/mail?err=bad_request")
 		return
 	}
-	if err := u.mail.SendTest(r.Context(), to); err != nil {
-		u.logger.WarnContext(r.Context(), "send test mail", slog.Any("error", err))
-		settings, _ := u.mail.Settings(r.Context())
+	if err := ui.mail.SendTest(r.Context(), to); err != nil {
+		ui.logger.WarnContext(r.Context(), "send test mail", slog.Any("error", err))
+		settings, _ := ui.mail.Settings(r.Context())
 		// The mail server's own words, verbatim: "535 Login Fail" is the only
 		// place that answer exists, and paraphrasing it as "发送失败" would send
 		// the operator hunting in a log file.
-		u.render(w, http.StatusBadGateway, "mail", pageData{
+		ui.render(w, http.StatusBadGateway, "mail", pageData{
 			Title: "邮箱管理", Nav: "mail", Account: p.Account,
-			CSRFToken: u.csrfToken(w, r),
+			CSRFToken: ui.csrfToken(w, r),
 			Error:     "测试邮件没有发出去：" + shortMailError(err),
 			Mail:      settings,
 		})
 		return
 	}
-	u.redirect(w, r, "/admin/mail?msg=mail_test_sent")
+	ui.redirect(w, r, "/admin/mail?msg=mail_test_sent")
 }
 
 // shortMailError trims the wrapping this console added and keeps the server's
@@ -879,13 +878,13 @@ func splitRecipients(raw string) []string {
 }
 
 // auditPage reads the trail, newest first.
-func (u *webUI) auditPage(w http.ResponseWriter, r *http.Request, p *Principal) {
+func (ui *webUI) auditPage(w http.ResponseWriter, r *http.Request, p *Principal) {
 	action := strings.TrimSpace(r.URL.Query().Get("action"))
 	position, err := cursor.Decode(r.URL.Query().Get("cursor"))
 	if err != nil {
-		u.render(w, http.StatusBadRequest, "audit", pageData{
+		ui.render(w, http.StatusBadRequest, "audit", pageData{
 			Title: "最近活动", Nav: "audit", Account: p.Account,
-			CSRFToken: u.csrfToken(w, r), Error: "分页令牌无效，请从第一页重新开始。",
+			CSRFToken: ui.csrfToken(w, r), Error: "分页令牌无效，请从第一页重新开始。",
 		})
 		return
 	}
@@ -894,20 +893,20 @@ func (u *webUI) auditPage(w http.ResponseWriter, r *http.Request, p *Principal) 
 	if position.ID != "" {
 		q.Cursor = &position
 	}
-	entries, next, err := u.svc.ListAuditLogs(r.Context(), q)
+	entries, next, err := ui.svc.ListAuditLogs(r.Context(), q)
 	if err != nil {
-		u.logger.ErrorContext(r.Context(), "console list audit", slog.Any("error", err))
-		u.render(w, http.StatusInternalServerError, "audit", pageData{
+		ui.logger.ErrorContext(r.Context(), "console list audit", slog.Any("error", err))
+		ui.render(w, http.StatusInternalServerError, "audit", pageData{
 			Title: "最近活动", Nav: "audit", Account: p.Account,
-			CSRFToken: u.csrfToken(w, r), Error: "读取最近活动失败，请查看服务日志。",
+			CSRFToken: ui.csrfToken(w, r), Error: "读取最近活动失败，请查看服务日志。",
 		})
 		return
 	}
 
-	flash, errText := u.notices(r)
-	u.render(w, http.StatusOK, "audit", pageData{
+	flash, errText := ui.notices(r)
+	ui.render(w, http.StatusOK, "audit", pageData{
 		Title: "最近活动", Nav: "audit", Account: p.Account,
-		CSRFToken: u.csrfToken(w, r),
+		CSRFToken: ui.csrfToken(w, r),
 		Flash:     flash, Error: errText,
 		Entries: entries, Action: action, NextCursor: next,
 	})
@@ -918,27 +917,27 @@ func (u *webUI) auditPage(w http.ResponseWriter, r *http.Request, p *Principal) 
 // This is the only write the activity page offers. It is deliberately narrow:
 // the trail is how an operator answers "who deleted that comment", so every
 // removal is an explicit selection and is itself recorded under audit.delete.
-func (u *webUI) auditBulk(w http.ResponseWriter, r *http.Request, p *Principal) {
-	if !u.parseForm(w, r) || !u.csrfOK(r) {
-		u.redirect(w, r, "/admin/audit?err=csrf")
+func (ui *webUI) auditBulk(w http.ResponseWriter, r *http.Request, p *Principal) {
+	if !ui.parseForm(w, r) || !ui.csrfOK(r) {
+		ui.redirect(w, r, "/admin/audit?err=csrf")
 		return
 	}
 	filter := strings.TrimSpace(r.PostFormValue("return"))
 	if len(r.PostForm["ids"]) == 0 {
-		u.redirect(w, r, auditPath(filter, "err", "no_selection"))
+		ui.redirect(w, r, auditPath(filter, "err", "no_selection"))
 		return
 	}
 
-	if _, err := u.svc.DeleteAuditLogs(r.Context(), r.PostForm["ids"], u.actor(r, p)); err != nil {
+	if _, err := ui.svc.DeleteAuditLogs(r.Context(), r.PostForm["ids"], ui.actor(r, p)); err != nil {
 		code := "error"
 		if fields := apperr.Fields(err); len(fields) > 0 {
 			code = "bad_request"
 		}
-		u.logger.ErrorContext(r.Context(), "console delete audit entries", slog.Any("error", err))
-		u.redirect(w, r, auditPath(filter, "err", code))
+		ui.logger.ErrorContext(r.Context(), "console delete audit entries", slog.Any("error", err))
+		ui.redirect(w, r, auditPath(filter, "err", code))
 		return
 	}
-	u.redirect(w, r, auditPath(filter, "msg", "activity_deleted"))
+	ui.redirect(w, r, auditPath(filter, "msg", "activity_deleted"))
 }
 
 // render executes the page and writes it with the console's security headers.
@@ -946,9 +945,9 @@ func (u *webUI) auditBulk(w http.ResponseWriter, r *http.Request, p *Principal) 
 // The template is rendered into a buffer first: a template error after the
 // status line is sent would leave a half-written page with a 200 on it, and the
 // only honest answer to "the page failed to render" is a 500.
-func (u *webUI) render(w http.ResponseWriter, status int, page string, data pageData) {
-	data.HasModeration = u.moderation != nil
-	data.HasMail = u.mail != nil
+func (ui *webUI) render(w http.ResponseWriter, status int, page string, data pageData) {
+	data.HasModeration = ui.moderation != nil
+	data.HasMail = ui.mail != nil
 	data.AssetVersion = consoleAssetVersion
 	data.PageSize = webUIPageSize
 	// Counts is nil on pages that never asked for them (mail, audit, login), and
@@ -960,13 +959,13 @@ func (u *webUI) render(w http.ResponseWriter, status int, page string, data page
 
 	tmpl, ok := uiPages[page]
 	if !ok {
-		u.logger.Error("console template is not registered", slog.String("page", page))
+		ui.logger.Error("console template is not registered", slog.String("page", page))
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
 	var buf bytes.Buffer
 	if err := tmpl.ExecuteTemplate(&buf, "layout", data); err != nil {
-		u.logger.Error("render console page", slog.String("page", page), slog.Any("error", err))
+		ui.logger.Error("render console page", slog.String("page", page), slog.Any("error", err))
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -990,7 +989,7 @@ func (u *webUI) render(w http.ResponseWriter, status int, page string, data page
 // serveAsset answers one embedded file with an immutable cache policy: the URL
 // carries the version hash, so a deploy that changes a stylesheet changes every
 // asset URL and no browser can pair new markup with old styles.
-func (u *webUI) serveAsset(w http.ResponseWriter, r *http.Request) {
+func (ui *webUI) serveAsset(w http.ResponseWriter, r *http.Request) {
 	asset, ok := consoleAssets[r.PathValue("name")]
 	if !ok {
 		http.NotFound(w, r)
@@ -1046,7 +1045,7 @@ func assetBodies(assets map[string]consoleAsset) [][]byte {
 
 // snoozed reports whether the operator dismissed the initial-password reminder
 // within its ten-minute window.
-func (u *webUI) snoozed(r *http.Request) bool {
+func (ui *webUI) snoozed(r *http.Request) bool {
 	cookie, err := r.Cookie(snoozeCookieName)
 	return err == nil && cookie.Value == "1"
 }
@@ -1071,7 +1070,7 @@ func assetHash(parts ...[]byte) string {
 }
 
 // redirect answers with 303 so a form post lands on a GET.
-func (u *webUI) redirect(w http.ResponseWriter, r *http.Request, location string) {
+func (ui *webUI) redirect(w http.ResponseWriter, r *http.Request, location string) {
 	http.Redirect(w, r, location, http.StatusSeeOther)
 }
 
@@ -1082,7 +1081,7 @@ func (u *webUI) redirect(w http.ResponseWriter, r *http.Request, location string
 // another site cannot even send the cookie, which is the first line of defence.
 // The CSRF token below is the second: SameSite rules have gaps on older
 // browsers, and a console must not rely on one mechanism.
-func (u *webUI) setSessionCookie(w http.ResponseWriter, token string, expires time.Time) {
+func (ui *webUI) setSessionCookie(w http.ResponseWriter, token string, expires time.Time) {
 	maxAge := int(time.Until(expires).Seconds())
 	if maxAge < 1 {
 		maxAge = 1
@@ -1092,7 +1091,7 @@ func (u *webUI) setSessionCookie(w http.ResponseWriter, token string, expires ti
 		Value:    token,
 		Path:     "/admin",
 		HttpOnly: true,
-		Secure:   u.secureCookies,
+		Secure:   ui.secureCookies,
 		SameSite: http.SameSiteStrictMode,
 		Expires:  expires,
 		MaxAge:   maxAge,
@@ -1100,13 +1099,13 @@ func (u *webUI) setSessionCookie(w http.ResponseWriter, token string, expires ti
 }
 
 // clearSessionCookie expires the session cookie.
-func (u *webUI) clearSessionCookie(w http.ResponseWriter) {
+func (ui *webUI) clearSessionCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    "",
 		Path:     "/admin",
 		HttpOnly: true,
-		Secure:   u.secureCookies,
+		Secure:   ui.secureCookies,
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   -1,
 	})
@@ -1118,7 +1117,7 @@ func (u *webUI) clearSessionCookie(w http.ResponseWriter) {
 // The cookie is HttpOnly and the token is rendered server-side into the form,
 // so it is a synchroniser token without a session column: the pair is compared
 // on every state-changing post. It is not a secret the page needs to read.
-func (u *webUI) csrfToken(w http.ResponseWriter, r *http.Request) string {
+func (ui *webUI) csrfToken(w http.ResponseWriter, r *http.Request) string {
 	if cookie, err := r.Cookie(csrfCookieName); err == nil && len(cookie.Value) >= 32 {
 		return cookie.Value
 	}
@@ -1128,7 +1127,7 @@ func (u *webUI) csrfToken(w http.ResponseWriter, r *http.Request) string {
 		Value:    token,
 		Path:     "/admin",
 		HttpOnly: true,
-		Secure:   u.secureCookies,
+		Secure:   ui.secureCookies,
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   int(csrfCookieTTL.Seconds()),
 	})
@@ -1136,7 +1135,7 @@ func (u *webUI) csrfToken(w http.ResponseWriter, r *http.Request) string {
 }
 
 // csrfOK compares the submitted field with the cookie in constant time.
-func (u *webUI) csrfOK(r *http.Request) bool {
+func (ui *webUI) csrfOK(r *http.Request) bool {
 	cookie, err := r.Cookie(csrfCookieName)
 	if err != nil || cookie.Value == "" {
 		return false
@@ -1150,7 +1149,7 @@ func (u *webUI) csrfOK(r *http.Request) bool {
 
 // parseForm reads the body under a size cap. A failure means the body was not a
 // form at all, which every caller answers with a redirect and an error code.
-func (u *webUI) parseForm(w http.ResponseWriter, r *http.Request) bool {
+func (ui *webUI) parseForm(w http.ResponseWriter, r *http.Request) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, webUIMaxBodyBytes)
 	return r.ParseForm() == nil
 }
@@ -1167,32 +1166,32 @@ func randomToken() string {
 }
 
 // actor builds the audit identity of a console request.
-func (u *webUI) actor(r *http.Request, p *Principal) audit.Actor {
+func (ui *webUI) actor(r *http.Request, p *Principal) audit.Actor {
 	ip, userAgent := requestOrigin(r)
 	return audit.Actor{ID: p.Account.ID, Name: p.Account.Username, IP: ip, UserAgent: userAgent}
 }
 
 // record appends to the trail, logging rather than failing when it cannot.
-func (u *webUI) record(r *http.Request, p *Principal, action, resource, resourceID string, detail map[string]any) {
-	if u.auditor == nil {
+func (ui *webUI) record(r *http.Request, p *Principal, action, resource, resourceID string, detail map[string]any) {
+	if ui.auditor == nil {
 		return
 	}
 	event := audit.Event{
-		Actor:      u.actor(r, p),
+		Actor:      ui.actor(r, p),
 		Action:     action,
 		Resource:   resource,
 		ResourceID: resourceID,
 		Detail:     detail,
 	}
-	if err := u.auditor.Record(r.Context(), event); err != nil {
-		u.logger.WarnContext(r.Context(), "record console audit event",
+	if err := ui.auditor.Record(r.Context(), event); err != nil {
+		ui.logger.WarnContext(r.Context(), "record console audit event",
 			slog.String("action", action), slog.Any("error", err))
 	}
 }
 
 // returnFilter reads the moderation state the operator was looking at, so a
 // decision sends them back to the same tab instead of the default one.
-func (u *webUI) returnFilter(r *http.Request) string {
+func (ui *webUI) returnFilter(r *http.Request) string {
 	if status := strings.TrimSpace(r.PostFormValue("return")); validModerationStatus(status) {
 		return status
 	}
@@ -1201,7 +1200,7 @@ func (u *webUI) returnFilter(r *http.Request) string {
 
 // returnKeyword reads the search the operator was running, so a decision sends
 // them back to the same result set instead of the unfiltered queue.
-func (u *webUI) returnKeyword(r *http.Request) string {
+func (ui *webUI) returnKeyword(r *http.Request) string {
 	keyword := strings.TrimSpace(r.PostFormValue("q"))
 	if runes := []rune(keyword); len(runes) > maxSearchKeyword {
 		return string(runes[:maxSearchKeyword])
@@ -1245,20 +1244,20 @@ func auditPath(filter, key, value string) string {
 }
 
 // moderationErrorCode maps a queue failure to a query code the page can explain.
-func (u *webUI) moderationErrorCode(err error) string {
+func (ui *webUI) moderationErrorCode(err error) string {
 	switch {
 	case errors.Is(err, apperr.ErrNotFound):
 		return "not_found"
 	case errors.Is(err, apperr.ErrInvalid):
 		return "bad_request"
 	default:
-		u.logger.Error("console moderation action", slog.Any("error", err))
+		ui.logger.Error("console moderation action", slog.Any("error", err))
 		return "error"
 	}
 }
 
 // accountErrorCode maps an account failure to a query code.
-func (u *webUI) accountErrorCode(err error) string {
+func (ui *webUI) accountErrorCode(err error) string {
 	if errors.Is(err, apperr.ErrConflict) {
 		return "conflict_account"
 	}
@@ -1270,14 +1269,14 @@ func (u *webUI) accountErrorCode(err error) string {
 		}
 		return "invalid_account"
 	}
-	u.logger.Error("console account action", slog.Any("error", err))
+	ui.logger.Error("console account action", slog.Any("error", err))
 	return "error"
 }
 
 // notices turns the post-redirect codes into sentences. Unknown codes render
 // nothing: the message text lives here, not in the URL, so a link cannot put
 // arbitrary copy on the page.
-func (u *webUI) notices(r *http.Request) (flash, errText string) {
+func (ui *webUI) notices(r *http.Request) (flash, errText string) {
 	query := r.URL.Query()
 	if text, ok := flashMessages[query.Get("msg")]; ok {
 		flash = text

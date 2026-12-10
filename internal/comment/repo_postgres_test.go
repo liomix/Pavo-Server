@@ -38,12 +38,12 @@ func newPostgresRepository(t *testing.T) *comment.PostgresRepository {
 }
 
 // storedComment builds a valid comment without going through the service.
-func storedComment(id, slug, parentID string, status comment.CommentStatus, at time.Time) *comment.Comment {
+func storedComment(id, slug, parentID string, status comment.Status, at time.Time) *comment.Comment {
 	return &comment.Comment{
 		ID:       id,
 		PostSlug: slug,
 		ParentID: parentID,
-		Author: comment.CommentAuthor{
+		Author: comment.Author{
 			Name:    "Ada",
 			Email:   "ada@example.com",
 			Website: "https://ada.example.com",

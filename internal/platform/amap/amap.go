@@ -221,16 +221,16 @@ func (c *Client) get(ctx context.Context, path string, params map[string]string)
 	if err != nil {
 		return nil, fmt.Errorf("amap: build request: %w", err)
 	}
-	res, err := c.http.Do(req)
+	response, err := c.http.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("amap: %s: %w", path, err)
 	}
-	defer func() { _ = res.Body.Close() }()
+	defer func() { _ = response.Body.Close() }()
 
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("amap: %s: unexpected status %s", path, res.Status)
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("amap: %s: unexpected status %s", path, response.Status)
 	}
-	body, err := io.ReadAll(io.LimitReader(res.Body, maxBodySize))
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxBodySize))
 	if err != nil {
 		return nil, fmt.Errorf("amap: read %s: %w", path, err)
 	}

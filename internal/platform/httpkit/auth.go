@@ -1,3 +1,6 @@
+// Package httpkit holds the transport-level helpers shared by the HTTP modules:
+// body limits, JSON decoding and encoding, CORS, bearer authentication and panic
+// recovery.
 package httpkit
 
 import (

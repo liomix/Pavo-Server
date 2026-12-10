@@ -184,7 +184,7 @@ func (r *PostgresRepository) List(ctx context.Context, q Query) ([]*Comment, err
 	if err != nil {
 		return nil, fmt.Errorf("list comments for %q: %w", q.PostSlug, err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	comments := make([]*Comment, 0, 16)
 	for rows.Next() {
@@ -245,7 +245,7 @@ func escapeLikePattern(value string) string {
 // One aggregate for all states rather than four counts: the console renders
 // them together, and four round trips would also let a comment approved
 // between two of them appear in neither total.
-func (r *PostgresRepository) CountByStatus(ctx context.Context, q Query) (map[CommentStatus]int, error) {
+func (r *PostgresRepository) CountByStatus(ctx context.Context, q Query) (map[Status]int, error) {
 	// Status is deliberately dropped: the answer is the count of every state.
 	where, args := commentFilter(Query{PostSlug: q.PostSlug, Keyword: q.Keyword})
 
@@ -254,11 +254,11 @@ func (r *PostgresRepository) CountByStatus(ctx context.Context, q Query) (map[Co
 	if err != nil {
 		return nil, fmt.Errorf("count comments by status: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
-	counts := make(map[CommentStatus]int, 4)
+	counts := make(map[Status]int, 4)
 	for rows.Next() {
-		var status CommentStatus
+		var status Status
 		var count int
 		if err := rows.Scan(&status, &count); err != nil {
 			return nil, fmt.Errorf("count comments by status: %w", err)
@@ -311,7 +311,7 @@ func (r *PostgresRepository) CountByPost(ctx context.Context, q CountQuery) (map
 	if err != nil {
 		return nil, fmt.Errorf("count comments: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	counts := make(map[string]int, len(q.PostSlugs))
 	for rows.Next() {
@@ -329,7 +329,7 @@ func (r *PostgresRepository) CountByPost(ctx context.Context, q CountQuery) (map
 }
 
 // UpdateStatus stores a new moderation state on the comment.
-func (r *PostgresRepository) UpdateStatus(ctx context.Context, commentID string, status CommentStatus, at time.Time) (*Comment, error) {
+func (r *PostgresRepository) UpdateStatus(ctx context.Context, commentID string, status Status, at time.Time) (*Comment, error) {
 	row := r.db.QueryRowContext(ctx, `
 		UPDATE comments SET status = $2, updated_at = $3
 		WHERE id = $1
@@ -351,7 +351,7 @@ func (r *PostgresRepository) UpdateStatus(ctx context.Context, commentID string,
 // Missing IDs are not an error: the caller is an operator working through a
 // queue, and a row deleted by somebody else since the page rendered is a normal
 // race, not a failed request. The count says how many rows actually changed.
-func (r *PostgresRepository) UpdateStatusMany(ctx context.Context, commentIDs []string, status CommentStatus, at time.Time) (int, error) {
+func (r *PostgresRepository) UpdateStatusMany(ctx context.Context, commentIDs []string, status Status, at time.Time) (int, error) {
 	if len(commentIDs) == 0 {
 		return 0, nil
 	}

@@ -30,7 +30,7 @@ type reviewPolicy struct {
 var _ comment.Moderator = reviewPolicy{}
 
 // Review implements comment.Moderator.
-func (p reviewPolicy) Review(ctx context.Context, c *comment.Comment, meta comment.RequestMeta) (comment.CommentStatus, error) {
+func (p reviewPolicy) Review(ctx context.Context, c *comment.Comment, meta comment.RequestMeta) (comment.Status, error) {
 	if p.spam != nil {
 		status, err := p.spam.Review(ctx, c, meta)
 		if err != nil {

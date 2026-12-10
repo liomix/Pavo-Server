@@ -2,6 +2,7 @@ package httpkit
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
@@ -47,8 +48,9 @@ func WithRecovery(logger *slog.Logger, next http.Handler) http.Handler {
 				return
 			}
 			// A client disconnect surfaces as http.ErrAbortHandler; re-panic so
-			// net/http can abort the connection quietly.
-			if recovered == http.ErrAbortHandler {
+			// net/http can abort the connection quietly. The recovered value is
+			// an any, so it has to be narrowed before errors.Is can compare it.
+			if err, ok := recovered.(error); ok && errors.Is(err, http.ErrAbortHandler) {
 				panic(recovered)
 			}
 			logger.Error("panic recovered",

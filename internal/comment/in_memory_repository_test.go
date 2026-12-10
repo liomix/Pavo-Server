@@ -19,10 +19,9 @@ import (
 // count are reimplemented here because the handler tests cover those paths and
 // running them against a database would make the unit suite require one.
 type memoryRepository struct {
-	mu     sync.Mutex
-	byID   map[string]*comment.Comment
-	order  []string // insertion order, newest last
-	lastAt time.Time
+	mu    sync.Mutex
+	byID  map[string]*comment.Comment
+	order []string // insertion order, newest last
 }
 
 var _ comment.Repository = (*memoryRepository)(nil)
@@ -152,14 +151,14 @@ func (r *memoryRepository) CountByPost(ctx context.Context, q comment.CountQuery
 	return counts, nil
 }
 
-func (r *memoryRepository) CountByStatus(ctx context.Context, q comment.Query) (map[comment.CommentStatus]int, error) {
+func (r *memoryRepository) CountByStatus(ctx context.Context, q comment.Query) (map[comment.Status]int, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	counts := make(map[comment.CommentStatus]int, 4)
+	counts := make(map[comment.Status]int, 4)
 	for _, id := range r.order {
 		c, ok := r.byID[id]
 		if !ok {
@@ -192,7 +191,7 @@ func matchesKeyword(c *comment.Comment, keyword string) bool {
 
 // UpdateStatusMany and DeleteMany mirror the SQL adapter's batch semantics: a
 // missing ID is skipped, not an error.
-func (r *memoryRepository) UpdateStatusMany(ctx context.Context, commentIDs []string, status comment.CommentStatus, at time.Time) (int, error) {
+func (r *memoryRepository) UpdateStatusMany(ctx context.Context, commentIDs []string, status comment.Status, at time.Time) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
@@ -248,7 +247,7 @@ func (r *memoryRepository) CountSince(ctx context.Context, since time.Time) (int
 	return total, nil
 }
 
-func (r *memoryRepository) UpdateStatus(ctx context.Context, commentID string, status comment.CommentStatus, at time.Time) (*comment.Comment, error) {
+func (r *memoryRepository) UpdateStatus(ctx context.Context, commentID string, status comment.Status, at time.Time) (*comment.Comment, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

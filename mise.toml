@@ -1,0 +1,62 @@
+# 工具链基线：Go、air、golangci-lint 都由 mise 安装与切版本。
+# 第一次检出仓库后跑一次 `mise install`，之后所有命令走 `mise run <task>`。
+#
+# 任务是日常命令的唯一入口（构建、测试、覆盖率、lint）；
+# 需要变量或复合命令的用 bash -c，因为 mise 在 Windows 上默认交给
+# cmd.exe，$(...) 和 && 不会被解析。
+
+[tools]
+go = "1.26.1"
+air = "1.67.5"
+golangci-lint = "2.16.0"
+
+[tasks.run]
+description = "热重载（air，保存即重编译重启）"
+run = "air"
+
+[tasks.dev]
+description = "热重载 + 本地审核口令"
+shell = "bash -c"
+run = "ADMIN_TOKEN=dev-admin-token-0123456789 air"
+
+[tasks.build]
+description = "编译到 bin/pavo-server（注入版本号）"
+shell = "bash -c"
+run = """
+mkdir -p bin
+go build -trimpath -ldflags "-s -w \
+  -X main.version=$(git describe --tags --always --dirty) \
+  -X main.commit=$(git rev-parse --short HEAD) \
+  -X main.buildTime=$(git log -1 --format=%cI)" \
+  -o bin/pavo-server ./cmd/server
+"""
+
+[tasks.test]
+description = "全部测试（集成用例连开发库，库不可达时 skip）"
+run = "go test ./... -count=1"
+
+[tasks.cover]
+description = "覆盖率到 coverage.out / coverage.html"
+shell = "bash -c"
+run = "go test ./... -count=1 -covermode=atomic -coverprofile=coverage.out && go tool cover -html=coverage.out -o coverage.html"
+
+[tasks.vet]
+description = "go vet"
+run = "go vet ./..."
+
+[tasks.lint]
+description = "golangci-lint（含 gofmt / goimports 检查）"
+run = "golangci-lint run"
+
+[tasks.fmt]
+description = "gofmt 全量格式化"
+run = "gofmt -w ."
+
+[tasks.tidy]
+description = "go mod tidy"
+run = "go mod tidy"
+
+[tasks.clean]
+description = "清掉 bin/ tmp/ 与覆盖率文件"
+shell = "bash -c"
+run = "rm -rf bin tmp coverage.out coverage.html"

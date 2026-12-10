@@ -165,7 +165,7 @@ func adminList(args []string) error {
 		}
 
 		writer := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(writer, "ID\t用户名\t状态\t密码\t最近登录\t创建时间")
+		_, _ = fmt.Fprintln(writer, "ID\t用户名\t状态\t密码\t最近登录\t创建时间")
 		for _, account := range accounts {
 			lastLogin := "从未"
 			if !account.LastLoginAt.IsZero() {
@@ -175,7 +175,7 @@ func adminList(args []string) error {
 			if account.PasswordInitial {
 				password = "初始"
 			}
-			fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\n",
+			_, _ = fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\n",
 				account.ID,
 				account.Username,
 				account.Status,

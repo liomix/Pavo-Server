@@ -21,7 +21,7 @@ type talliesPayload struct {
 
 // toTallyPayload converts one read model into its wire shape.
 func toTallyPayload(t Tally) tallyPayload {
-	return tallyPayload{Slug: t.Slug, Count: t.Count, Liked: t.Liked}
+	return tallyPayload(t)
 }
 
 // toTalliesPayload converts a batch, always allocating the slice so the response

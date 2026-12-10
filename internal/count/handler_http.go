@@ -57,7 +57,7 @@ func (h *countHandler) recordSiteVisit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	stats, err := h.svc.RecordSiteVisit(r.Context(), RecordSiteVisitInput{VisitorID: req.VisitorID})
+	stats, err := h.svc.RecordSiteVisit(r.Context(), RecordSiteVisitInput(req))
 	if err != nil {
 		httpkit.WriteError(w, r, h.logger, err)
 		return

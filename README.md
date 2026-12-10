@@ -4,7 +4,7 @@ Pavo 博客的 Go 后端。当前实现**评论**、**站点访问计数**与**�
 
 ## 技术栈
 
-- Go 1.25+；标准库为主（`net/http`、`log/slog`、`database/sql`、`crypto/rand`），唯一的第三方依赖是 PostgreSQL 驱动 [`jackc/pgx`](https://github.com/jackc/pgx)（经 `database/sql` 使用）
+- Go 1.26.1（`go.mod` 与 `mise.toml` 同版本）；标准库为主（`net/http`、`log/slog`、`database/sql`、`crypto/rand`），唯一的第三方依赖是 PostgreSQL 驱动 [`jackc/pgx`](https://github.com/jackc/pgx)（经 `database/sql` 使用）
 - PostgreSQL 15+；schema 由 `internal/<module>/migrations/*.sql` 在启动时迁移，不需要手工建表
 - 表驱动测试 + `go vet` + `golangci-lint`
 - OpenAPI 3.1 契约（`api/openapi.yaml`）
@@ -13,15 +13,16 @@ Pavo 博客的 Go 后端。当前实现**评论**、**站点访问计数**与**�
 ## 快速开始
 
 ```bash
-# 0. 准备数据库（只需一次）。表与索引由服务启动时自动创建，库本身要自己建：
-#    psql -U postgres -c 'CREATE DATABASE pavo'
+# 0. 准备数据库（只需一次）。表与索引由服务启动时自动创建，库和角色本身要自己建：
+#    psql -U postgres -c 'CREATE ROLE "Pavo" LOGIN PASSWORD ''<密码>'''
+#    psql -U postgres -c 'CREATE DATABASE pavo OWNER "Pavo"'
 #
-#    密码走 pgpass（推荐，psql 也认）：Windows 是 %APPDATA%\postgresql\pgpass.conf，
-#    内容是 127.0.0.1:5433:*:Pavo:<密码>。也可以整串覆盖：
-#    DATABASE_URL=postgres://Pavo@127.0.0.1:5433/pavo?sslmode=disable
+#    之后密码走 pgpass（推荐，psql 也认）：Windows 是 %APPDATA%\postgresql\pgpass.conf，
+#    内容是 127.0.0.1:5432:*:Pavo:<密码>。也可以整串覆盖：
+#    DATABASE_URL=postgres://Pavo@127.0.0.1:5432/pavo?sslmode=disable
 
-# 1. 运行（默认监听 :8080；development 下不设 DATABASE_URL 就连 pavo 库 ——
-#    开发库在另一台机器上，SSH 隧道把它的 5432 映射到本机 5433，隧道没开就是连接被拒）
+# 1. 运行（默认监听 :8080；development 下不设 DATABASE_URL 就连本机 pavo 库，
+#    默认端口 5432 —— 没有转发端口要开）
 go run ./cmd/server
 
 # 带本地审核口令，能把刚发的评论审过（静态口令是应急通道）
@@ -36,19 +37,17 @@ go run ./cmd/server admin create -username owner
 go run ./cmd/server
 #   http://localhost:8080/admin
 
-# 或用 Makefile（常用三条）
-make run      # 热重载：改 .go / 模板 / 迁移自动重编译重启（air）
-make build    # 编译到 bin/，注入版本号与 commit
-make test     # 全部测试（APP_ENV=development，集成用例连开发库）
+# 工具链与常用命令走 mise（版本都钉在 mise.toml，第一次先 mise install）：
+mise install   # 装 Go 1.26.1 / air / golangci-lint
+mise run run   # 热重载：改 .go / 模板 / 迁移自动重编译重启（air）
+mise run build # 编译到 bin/，注入版本号与 commit
+mise run test  # 全部测试（APP_ENV=development，集成用例连开发库）
 
-make dev      # 热重载之外还想带开发用审核口令（ADMIN_TOKEN）
-make cover    # 覆盖率到 coverage.out / coverage.html
-make lint     # gofmt + go vet
-make help     # 其余目标
+mise run dev   # 热重载之外还想带开发用审核口令（ADMIN_TOKEN）
+mise run cover # 覆盖率到 coverage.out / coverage.html
+mise run lint  # golangci-lint（含 gofmt / goimports 检查）
+mise tasks     # 其余任务
 
-# 没装工具链的话（Windows）：
-#   winget install ezwinports.make   # 装 make
-#   make install-tools               # 装 air
 # air 会盯着 webui_assets / webui_templates / migrations —— 这些是 go:embed 进
 # 二进制的，只重启进程而不重编译等于没改。编译失败时旧进程继续服务，页面不会白。
 
@@ -100,7 +99,7 @@ curl -X PATCH http://localhost:8080/api/v1/comments/<id>/status \
 │   │   ├── migrate.go          # 内嵌并应用本模块迁移
 │   │   ├── migrations/         # 0001_comments.sql、0002_comment_constraints.sql
 │   │   ├── handler_http.go     # 路由注册与 handler
-│   │   └── dto.go              # 请求/响应形状
+│   │   └── payload.go              # 请求/响应形状
 │   ├── count/                  # 计数模块：站点访问量 + 文章阅读量
 │   │   ├── entity.go           # Visit / PostView / SiteStats / PostViews 与不变量
 │   │   ├── port.go             # Repository：写入与读取共用一次原子操作
@@ -109,7 +108,7 @@ curl -X PATCH http://localhost:8080/api/v1/comments/<id>/status \
 │   │   ├── migrate.go          # 内嵌并应用本模块迁移
 │   │   ├── migrations/         # 0001_counters.sql、0002_counter_constraints.sql
 │   │   ├── handler_http.go     # 路由注册与 handler
-│   │   └── dto.go              # 请求/响应形状
+│   │   └── payload.go              # 请求/响应形状
 │   ├── admin/                  # 管理员模块：账号、登录会话、审计查询
 │   │   ├── entity.go           # Account / Session、状态与字段不变量
 │   │   ├── password.go         # PBKDF2-HMAC-SHA256 摘要（自带 scheme/cost/salt）
@@ -124,7 +123,7 @@ curl -X PATCH http://localhost:8080/api/v1/comments/<id>/status \
 │   │   ├── webui_templates/    # layout 与首页/评论管理/最近活动/邮件模板（内嵌进二进制）
 │   │   ├── webui_assets/css/   # app.css：自带的设计系统（令牌 + 组件）
 │   │   ├── webui_assets/js/    # app.js（toast/贪睡/确认）+ theme.js（明暗主题）
-│   │   └── dto.go              # 请求/响应形状（不含任何密码字段）
+│   │   └── payload.go              # 请求/响应形状（不含任何密码字段）
 │   └── platform/               # 跨模块横切能力，不含业务
 │       ├── apperr/             # 全项目共享的错误类别与 ValidationError
 │       ├── audit/              # 审计日志：Event / Recorder / Store + 迁移
@@ -139,7 +138,7 @@ curl -X PATCH http://localhost:8080/api/v1/comments/<id>/status \
 ├── api/openapi.yaml            # API 契约
 ├── configs/.env.example        # 配置参考
 ├── docs/go-rule.md             # Go 开发规范
-├── Makefile                    # run/build/test/cover/lint
+├── mise.toml                   # 工具链（Go / air / golangci-lint）与任务
 └── .golangci.yml               # 静态检查配置
 ```
 
@@ -314,7 +313,7 @@ cmd ──┬──▶ comment ──┬──┐
 | `HTTP_CORS_ORIGINS` | `*` | 允许跨源调用 API 的前端来源（逗号分隔，`*` 表示不限） |
 | `COMMENT_DEFAULT_PAGE_SIZE` | `20` | 列表默认页大小 |
 | `COMMENT_MAX_PAGE_SIZE` | `100` | 列表页大小硬上限 |
-| `DATABASE_URL` | development 下 `postgres://Pavo@127.0.0.1:5433/pavo?sslmode=disable`（SSH 隧道），其他环境**必填** | 连接串；密码可留给 pgpass |
+| `DATABASE_URL` | development 下 `postgres://Pavo@127.0.0.1:5432/pavo?sslmode=disable`（本机 PostgreSQL），其他环境**必填** | 连接串；密码可留给 pgpass |
 | `DATABASE_MAX_OPEN_CONNS` | `10` | 连接池上限 |
 | `DATABASE_MAX_IDLE_CONNS` | `5` | 空闲连接数，不得大于上限 |
 | `DATABASE_CONN_MAX_LIFETIME` | `30m` | 连接回收周期 |
@@ -423,26 +422,26 @@ cmd ──┬──▶ comment ──┬──┐
 | 3.4 自然键做 `UNIQUE` 不做主键 | `site_visitors.visitor_id`、`post_views.slug` 当主键 | 这两张表的「身份」就是那个值，没有其他属性；主键就是「唯一 + 非空」的强化版 |
 | 2.2 id 用 `bigint` | `site_counters.id` 是 `smallint`，恒等于 1 | 单行哨兵，`CHECK (id = 1)` 已经钉死，宽度没有意义 |
 | 1.4 每张业务表都要 `created_at` | `site_visitors` 用 `first_seen` | 语义更准（它记的就是「第一次见到这个访客」），改名不会让任何查询更好读 |
-| 12.1 应用账号最小权限 | 开发环境仍连 `postgres` | 部署侧决策（生产用哪个角色、密码怎么管）；脚本已备好，见 `configs/roles.sql` |
+| 12.1 应用账号最小权限 | 开发环境用 `Pavo` 角色（非超级用户，库与 schema 的 owner） | 部署侧决策（生产用哪个角色、密码怎么管）；最小权限脚本已备好，见 `configs/roles.sql` |
 
 ## 开发
 
 ```bash
-make test    # 运行测试
-make cover   # 覆盖率（coverage.html）
-make vet     # go vet
-make lint    # golangci-lint（需先安装）
-make fmt     # gofmt 全量格式化
+mise run test    # 运行测试
+mise run cover   # 覆盖率（coverage.html）
+mise run vet     # go vet
+mise run lint    # golangci-lint（由 mise 安装）
+mise run fmt     # gofmt 全量格式化
 ```
 
 集成测试直接用**开发库**（就是 `go run` 连的那个 `pavo`），没有第二个测试库要同步，也没有「跑之前先清空、跑完再补数据」的脚本：每个用例在自己的事务里跑，用例需要的空表也在事务里造，结束时回滚，开发数据一行不少。
 
 ```bash
-# 连的就是开发库，密码同样走 pgpass
-APP_ENV=development go test ./...    # 等价于 make test
+# 连的就是本机开发库，密码同样走 pgpass
+APP_ENV=development go test ./...    # 等价于 mise run test
 
-# 想指到别处（比如另一台机器上的开发库）就换 DATABASE_URL
-DATABASE_URL='postgres://Pavo@127.0.0.1:5433/pavo?sslmode=disable' make test
+# 想指到别处（比如远程或容器里的库）就换 DATABASE_URL
+DATABASE_URL='postgres://Pavo:secret@127.0.0.1:5432/pavo?sslmode=disable' mise run test
 ```
 
 要点：
@@ -455,7 +454,7 @@ DATABASE_URL='postgres://Pavo@127.0.0.1:5433/pavo?sslmode=disable' make test
 
 当前覆盖率：`admin` 76.6%、`comment` 90.7%、`count` 93.8%、`audit` 84.2%、`cursor` 100%、`config` 94.6%、`httpkit` 82.7%、`postgres` 77.2%、`idempotency` 71.4%、`id` 80%。
 
-> Windows 下 `make test-race` 需要 cgo（安装 gcc，如 MinGW）；无 gcc 时用 `make test`。
+> Windows 下 `go test -race ./...` 需要 cgo（安装 gcc，如 MinGW）；无 gcc 时用 `mise run test`。
 > 这条限制已登记在下方「规范例外」中。
 
 ## 开发规范

@@ -65,8 +65,8 @@ type createdCommentPayload struct {
 	DeleteToken string `json:"deleteToken"`
 }
 
-// updateCommentStatusRequest is the body accepted by PATCH /comments/{id}/status.
-type updateCommentStatusRequest struct {
+// updateStatusRequest is the body accepted by PATCH /comments/{id}/status.
+type updateStatusRequest struct {
 	Status string `json:"status"`
 }
 
@@ -88,7 +88,7 @@ type commentCountsResponse struct {
 func toCommentCountPayloads(counts []PostCount) []commentCountPayload {
 	items := make([]commentCountPayload, 0, len(counts))
 	for _, c := range counts {
-		items = append(items, commentCountPayload{Slug: c.Slug, Count: c.Count})
+		items = append(items, commentCountPayload(c))
 	}
 	return items
 }

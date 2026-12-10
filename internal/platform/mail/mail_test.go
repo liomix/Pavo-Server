@@ -20,9 +20,9 @@ func TestRenderBuildsMultipartMessage(t *testing.T) {
 		HTML:    "<p>第一行</p>",
 	}
 
-	body, err := render(msg, cfg)
+	body, err := renderMessage(msg, cfg)
 	if err != nil {
-		t.Fatalf("render() error = %v", err)
+		t.Fatalf("renderMessage() error = %v", err)
 	}
 	raw := string(body)
 
@@ -50,13 +50,13 @@ func TestRenderBuildsMultipartMessage(t *testing.T) {
 func TestRenderRejectsHeaderInjection(t *testing.T) {
 	t.Parallel()
 
-	_, err := render(Message{
+	_, err := renderMessage(Message{
 		To:      "reader@example.com",
 		Subject: "hello\r\nBcc: victim@example.com",
 		Text:    "body",
 	}, SMTPConfig{From: "blog@example.com"})
 	if err == nil {
-		t.Fatal("render() accepted a subject containing a newline")
+		t.Fatal("renderMessage() accepted a subject containing a newline")
 	}
 }
 
@@ -143,14 +143,14 @@ func (s *blockingSender) Send(context.Context, Message) error {
 func TestRenderEncodesBodiesAsBase64(t *testing.T) {
 	t.Parallel()
 
-	body, err := render(Message{
+	body, err := renderMessage(Message{
 		To:      "reader@example.com",
 		Subject: "hi",
 		Text:    "第一行\n第二行",
 		HTML:    "<p>第一行</p>",
 	}, SMTPConfig{From: "blog@example.com"})
 	if err != nil {
-		t.Fatalf("render() error = %v", err)
+		t.Fatalf("renderMessage() error = %v", err)
 	}
 	raw := string(body)
 

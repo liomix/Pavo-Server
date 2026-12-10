@@ -32,7 +32,7 @@ var errEntropy = errors.New("admin: read random bytes")
 func newSessionToken() (string, error) {
 	buf := make([]byte, sessionTokenBytes)
 	if _, err := rand.Read(buf); err != nil {
-		return "", fmt.Errorf("%w: %v", errEntropy, err)
+		return "", fmt.Errorf("%w: %w", errEntropy, err)
 	}
 	// RawURL avoids '=' padding: the token travels in an Authorization header
 	// and in browser storage, where the shorter form is easier to handle.

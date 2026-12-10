@@ -173,10 +173,10 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 	}
 }
 
-// Development falls back to the pavo database on the development server, so a
-// bare `go run ./cmd/server` reaches something. The password is absent on
-// purpose: pgx resolves it from pgpass, which keeps credentials out of the
-// repository.
+// Development falls back to the pavo database on the locally installed
+// PostgreSQL, so a bare `go run ./cmd/server` reaches something. The password is
+// absent on purpose: pgx resolves it from pgpass, which keeps credentials out of
+// the repository.
 func TestLoadDatabaseDefaults(t *testing.T) {
 	clearEnv(t)
 
@@ -184,7 +184,7 @@ func TestLoadDatabaseDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	if want := "postgres://Pavo@127.0.0.1:5433/pavo?sslmode=disable"; cfg.Database.URL != want {
+	if want := "postgres://Pavo@127.0.0.1:5432/pavo?sslmode=disable"; cfg.Database.URL != want {
 		t.Errorf("Database.URL = %q, want %q", cfg.Database.URL, want)
 	}
 	if cfg.Database.MaxOpenConns != 10 || cfg.Database.MaxIdleConns != 5 {

@@ -37,7 +37,7 @@ const idempotencyRetention = 24 * time.Hour
 // supervisor retry, not leave a half-started server listening.
 const startupTimeout = 15 * time.Second
 
-// Build metadata, injected by the Makefile through -ldflags.
+// Build metadata, injected by `mise run build` through -ldflags.
 var (
 	version   = "dev"
 	commit    = "none"

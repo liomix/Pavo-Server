@@ -17,7 +17,7 @@ func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelError}))
 }
 
-func do(t *testing.T, handler http.Handler, method, target string) *httptest.ResponseRecorder {
+func performRequest(t *testing.T, handler http.Handler, method, target string) *httptest.ResponseRecorder {
 	t.Helper()
 
 	req := httptest.NewRequest(method, target, nil)
@@ -70,7 +70,7 @@ func TestHealthEndpoints(t *testing.T) {
 
 	router := newRouter(nil)
 	for _, path := range []string{"/healthz", "/readyz"} {
-		rec := do(t, router, http.MethodGet, path)
+		rec := performRequest(t, router, http.MethodGet, path)
 		if rec.Code != http.StatusOK {
 			t.Errorf("%s status = %d, want %d", path, rec.Code, http.StatusOK)
 		}
@@ -87,7 +87,7 @@ func TestHealthEndpoints(t *testing.T) {
 func TestUnknownRouteReturnsProblemDocument(t *testing.T) {
 	t.Parallel()
 
-	rec := do(t, newRouter(nil), http.MethodGet, "/api/v1/nope")
+	rec := performRequest(t, newRouter(nil), http.MethodGet, "/api/v1/nope")
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNotFound)
 	}
@@ -116,13 +116,13 @@ func TestMethodMismatchReturns405WithAllow(t *testing.T) {
 		})
 	})
 
-	if rec := do(t, router, http.MethodPost, "/things"); rec.Code != http.StatusCreated {
+	if rec := performRequest(t, router, http.MethodPost, "/things"); rec.Code != http.StatusCreated {
 		t.Errorf("POST status = %d, want %d", rec.Code, http.StatusCreated)
 	}
 
 	// A known path reached with the wrong method is not a missing path: saying
 	// 404 sends the client off editing a URL that was never wrong.
-	rec := do(t, router, http.MethodGet, "/things")
+	rec := performRequest(t, router, http.MethodGet, "/things")
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("GET status = %d, want %d", rec.Code, http.StatusMethodNotAllowed)
 	}
@@ -142,7 +142,7 @@ func TestAllowListsEveryMethodThePathSupports(t *testing.T) {
 		mux.HandleFunc("DELETE /things/{id}", func(http.ResponseWriter, *http.Request) {})
 	})
 
-	rec := do(t, router, http.MethodPost, "/things/abc")
+	rec := performRequest(t, router, http.MethodPost, "/things/abc")
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusMethodNotAllowed)
 	}
@@ -162,7 +162,7 @@ func TestPanicRecoveryTurnsIntoProblem(t *testing.T) {
 			panic("secret-internal-detail")
 		})
 	})
-	rec := do(t, router, http.MethodGet, "/boom")
+	rec := performRequest(t, router, http.MethodGet, "/boom")
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
@@ -198,7 +198,7 @@ func TestRequestIDHeaderIsEchoedAndGenerated(t *testing.T) {
 	}
 
 	// Without one, the middleware mints an ID rather than leaving it blank.
-	rec = do(t, router, http.MethodGet, "/id")
+	rec = performRequest(t, router, http.MethodGet, "/id")
 	generated := rec.Header().Get("X-Request-Id")
 	if generated == "" {
 		t.Fatal("no request id generated")
@@ -217,7 +217,7 @@ func TestAccessLogRecordsRouteTemplate(t *testing.T) {
 		mux.HandleFunc("GET /things/{id}", func(http.ResponseWriter, *http.Request) {})
 	})
 
-	do(t, router, http.MethodGet, "/things/9f3a2b")
+	performRequest(t, router, http.MethodGet, "/things/9f3a2b")
 
 	// The concrete id belongs in `path`, not in the field aggregations are
 	// built on: one route must stay one series no matter how many rows exist.
@@ -239,7 +239,7 @@ func TestWriteJSONCachedRevalidatesWithETag(t *testing.T) {
 		})
 	})
 
-	first := do(t, router, http.MethodGet, "/cached")
+	first := performRequest(t, router, http.MethodGet, "/cached")
 	if first.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", first.Code, http.StatusOK)
 	}

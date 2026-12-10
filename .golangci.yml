@@ -16,9 +16,9 @@ linters:
   settings:
     errcheck:
       check-type-assertions: true
-    govet:
-      enable:
-        - shadow
+    # govet 的 shadow 是实验性检查，且几乎只命中 `if err := ...` 这类刻意的
+    # 短作用域写法（一次 34 条，全部是 err 遮蔽）。默认集合里的检查已经够用，
+    # 不为了噪音把真正的遮蔽问题埋掉。
   exclusions:
     rules:
       # Tests intentionally use shortcuts that production code must not.

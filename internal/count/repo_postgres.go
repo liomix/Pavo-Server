@@ -126,7 +126,7 @@ func (r *PostgresRepository) PostViews(ctx context.Context, slugs []string) ([]P
 	if err != nil {
 		return nil, fmt.Errorf("read post views: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	stored := make(map[string]int64, len(slugs))
 	for rows.Next() {

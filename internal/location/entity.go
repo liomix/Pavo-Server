@@ -13,7 +13,6 @@
 package location
 
 import (
-	"fmt"
 	"math"
 	"net"
 	"strings"
@@ -136,12 +135,4 @@ func Distance(a, b Coordinates) int {
 	// antipodal points.
 	angle := 2 * math.Atan2(math.Sqrt(math.Max(0, h)), math.Sqrt(math.Max(0, 1-h)))
 	return int(math.Round(earthRadiusKm * angle))
-}
-
-// describe returns a short, human-readable form used in error wrapping.
-func describe(l Location) string {
-	if label := l.Label(); label != "" {
-		return label
-	}
-	return fmt.Sprintf("ip %s", l.IP)
 }

@@ -26,18 +26,15 @@ const (
 const minAdminTokenLength = 16
 
 // devDatabaseURL is where a development run connects when DATABASE_URL is
-// blank: the pavo database on the development server.
+// blank: the pavo database on the locally installed PostgreSQL.
 //
-// That server only listens on its own loopback, so the connection goes through
-// an SSH tunnel forwarding localhost:5433 to it — 5433 rather than 5432 so a
-// locally installed PostgreSQL, if one ever comes back, keeps its default port
-// and the two never collide.
-//
-// The password is deliberately absent: pgx resolves it from
-// %APPDATA%\postgresql\pgpass.conf (or ~/.pgpass) exactly like psql does, so
-// credentials never enter the repository. Other environments must name the URL
-// themselves rather than silently inheriting a localhost default.
-const devDatabaseURL = "postgres://Pavo@127.0.0.1:5433/pavo?sslmode=disable"
+// It uses the stock port and host, so `psql -d pavo` and the server reach the
+// same database with nothing to forward or remember. The password is
+// deliberately absent: pgx resolves it from %APPDATA%\postgresql\pgpass.conf
+// (or ~/.pgpass) exactly like psql does, so credentials never enter the
+// repository. Other environments must name the URL themselves rather than
+// silently inheriting a localhost default.
+const devDatabaseURL = "postgres://Pavo@127.0.0.1:5432/pavo?sslmode=disable"
 
 // Config is the fully resolved configuration of the server.
 type Config struct {

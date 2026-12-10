@@ -183,7 +183,7 @@ func (r *PostgresRepository) ListAccounts(ctx context.Context, q AccountQuery) (
 	if err != nil {
 		return nil, fmt.Errorf("list accounts: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	accounts := make([]*Account, 0, 16)
 	for rows.Next() {
@@ -275,7 +275,7 @@ func (r *PostgresRepository) Settings(ctx context.Context) (map[string]string, e
 	if err != nil {
 		return nil, fmt.Errorf("read settings: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	values := make(map[string]string, 8)
 	for rows.Next() {
@@ -434,7 +434,7 @@ func (r *PostgresRepository) ListSessions(ctx context.Context, accountID string,
 	if err != nil {
 		return nil, fmt.Errorf("list sessions for %q: %w", accountID, err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	sessions := make([]*Session, 0, 8)
 	for rows.Next() {

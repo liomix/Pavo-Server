@@ -77,7 +77,7 @@ func Migrate(ctx context.Context, db *sql.DB, fsys fs.FS, dir string) (err error
 		return err
 	}
 	defer func() {
-		if unlockErr := releaseMigrationLock(conn, ctx); unlockErr != nil && err == nil {
+		if unlockErr := releaseMigrationLock(ctx, conn); unlockErr != nil && err == nil {
 			err = unlockErr
 		}
 	}()
@@ -145,7 +145,7 @@ func acquireMigrationLock(ctx context.Context, conn *sql.Conn) error {
 // back. A session-level advisory lock survives the connection being returned to
 // the pool, so missing the unlock would block every later migration until that
 // pooled session happened to be recycled.
-func releaseMigrationLock(conn *sql.Conn, ctx context.Context) error {
+func releaseMigrationLock(ctx context.Context, conn *sql.Conn) error {
 	unlockCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), unlockTimeout)
 	defer cancel()
 
@@ -156,19 +156,19 @@ func releaseMigrationLock(conn *sql.Conn, ctx context.Context) error {
 	return nil
 }
 
-// queryer is the read side the runner needs. Both the pool and a pinned
+// querier is the read side the runner needs. Both the pool and a pinned
 // connection satisfy it.
-type queryer interface {
+type querier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
 // appliedMigrations returns the set of file names already recorded.
-func appliedMigrations(ctx context.Context, conn queryer) (map[string]struct{}, error) {
+func appliedMigrations(ctx context.Context, conn querier) (map[string]struct{}, error) {
 	rows, err := conn.QueryContext(ctx, `SELECT name FROM schema_migrations`)
 	if err != nil {
 		return nil, fmt.Errorf("postgres: list applied migrations: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	applied := make(map[string]struct{})
 	for rows.Next() {

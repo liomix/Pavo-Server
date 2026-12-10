@@ -132,7 +132,7 @@ func NewService(repo Repository, opts ...Option) (*Service, error) {
 type CreateInput struct {
 	PostSlug string
 	ParentID string
-	Author   CommentAuthor
+	Author   Author
 	Body     string
 	// Meta is the request context a spam filter needs. It is never stored.
 	Meta RequestMeta
@@ -204,7 +204,7 @@ func (s *Service) prepareComment(ctx context.Context, in CreateInput) (*Comment,
 		ID:       s.ids.New(),
 		PostSlug: strings.TrimSpace(in.PostSlug),
 		ParentID: strings.TrimSpace(in.ParentID),
-		Author: CommentAuthor{
+		Author: Author{
 			Name:    strings.TrimSpace(in.Author.Name),
 			Email:   strings.TrimSpace(in.Author.Email),
 			Website: strings.TrimSpace(in.Author.Website),
@@ -315,7 +315,7 @@ func (s *Service) CountByPost(ctx context.Context, slugs []string) ([]PostCount,
 // render four tabs without deciding what a missing key means. The status field
 // of q is ignored by design: asking "how many, by state" is one question, not
 // four.
-func (s *Service) CountByStatus(ctx context.Context, q Query) (map[CommentStatus]int, error) {
+func (s *Service) CountByStatus(ctx context.Context, q Query) (map[Status]int, error) {
 	q.Status = ""
 	q.Keyword = strings.TrimSpace(q.Keyword)
 	q.Limit = 0
@@ -329,8 +329,8 @@ func (s *Service) CountByStatus(ctx context.Context, q Query) (map[CommentStatus
 		return nil, fmt.Errorf("count comments by status: %w", err)
 	}
 
-	out := make(map[CommentStatus]int, 4)
-	for _, status := range []CommentStatus{StatusPending, StatusApproved, StatusRejected, StatusSpam} {
+	out := make(map[Status]int, 4)
+	for _, status := range []Status{StatusPending, StatusApproved, StatusRejected, StatusSpam} {
 		out[status] = counts[status]
 	}
 	return out, nil
@@ -383,7 +383,7 @@ func cleanSlugs(slugs []string) ([]string, error) {
 // Approving is the only transition that makes a comment publicly readable, and
 // the service is where it is validated: the transport must not be able to store
 // a status the rest of the system does not know.
-func (s *Service) SetStatus(ctx context.Context, commentID string, status CommentStatus) (*Comment, error) {
+func (s *Service) SetStatus(ctx context.Context, commentID string, status Status) (*Comment, error) {
 	commentID = strings.TrimSpace(commentID)
 	if commentID == "" {
 		return nil, &apperr.ValidationError{Field: "id", Message: "is required"}
@@ -422,7 +422,7 @@ func (s *Service) SetStatus(ctx context.Context, commentID string, status Commen
 //
 // Notifications are sent only for comments that became approved, and a failure
 // to notify never fails the batch: the rows are already stored.
-func (s *Service) SetStatusMany(ctx context.Context, commentIDs []string, status CommentStatus) (int, error) {
+func (s *Service) SetStatusMany(ctx context.Context, commentIDs []string, status Status) (int, error) {
 	if !status.Valid() {
 		return 0, &apperr.ValidationError{Field: "status", Message: "must be one of " + statusList}
 	}
@@ -641,6 +641,6 @@ func resolveParent(ctx context.Context, repo Repository, c *Comment) (*Comment, 
 type pendingReviewer struct{}
 
 // Review implements Moderator.
-func (pendingReviewer) Review(context.Context, *Comment, RequestMeta) (CommentStatus, error) {
+func (pendingReviewer) Review(context.Context, *Comment, RequestMeta) (Status, error) {
 	return StatusPending, nil
 }

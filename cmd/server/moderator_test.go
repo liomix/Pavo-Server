@@ -12,11 +12,11 @@ import (
 
 // stubModerator returns a fixed status, or an error.
 type stubModerator struct {
-	status comment.CommentStatus
+	status comment.Status
 	err    error
 }
 
-func (s stubModerator) Review(context.Context, *comment.Comment, comment.RequestMeta) (comment.CommentStatus, error) {
+func (s stubModerator) Review(context.Context, *comment.Comment, comment.RequestMeta) (comment.Status, error) {
 	return s.status, s.err
 }
 

@@ -27,7 +27,7 @@ type spamModerator struct {
 var _ comment.Moderator = spamModerator{}
 
 // Review implements comment.Moderator.
-func (m spamModerator) Review(ctx context.Context, c *comment.Comment, meta comment.RequestMeta) (comment.CommentStatus, error) {
+func (m spamModerator) Review(ctx context.Context, c *comment.Comment, meta comment.RequestMeta) (comment.Status, error) {
 	verdict, err := m.checker.Check(ctx, spam.Content{
 		Author:    c.Author.Name,
 		Email:     c.Author.Email,

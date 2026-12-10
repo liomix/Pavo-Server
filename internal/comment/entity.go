@@ -40,16 +40,16 @@ const (
 	MaxKeywordLength = 100
 )
 
-// CommentStatus is the moderation state of a comment.
-type CommentStatus string
+// Status is the moderation state of a comment.
+type Status string
 
 // Supported moderation states. New comments start as StatusPending so nothing
 // reaches the public API before a human or a Moderator approves it.
 const (
-	StatusPending  CommentStatus = "pending"
-	StatusApproved CommentStatus = "approved"
-	StatusRejected CommentStatus = "rejected"
-	StatusSpam     CommentStatus = "spam"
+	StatusPending  Status = "pending"
+	StatusApproved Status = "approved"
+	StatusRejected Status = "rejected"
+	StatusSpam     Status = "spam"
 )
 
 // statusList is the enumeration written into error messages, kept next to the
@@ -57,7 +57,7 @@ const (
 const statusList = "pending, approved, rejected, spam"
 
 // Valid reports whether s is a known moderation state.
-func (s CommentStatus) Valid() bool {
+func (s Status) Valid() bool {
 	switch s {
 	case StatusPending, StatusApproved, StatusRejected, StatusSpam:
 		return true
@@ -66,9 +66,9 @@ func (s CommentStatus) Valid() bool {
 	}
 }
 
-// CommentAuthor is the public identity attached to a comment. Email is never
+// Author is the public identity attached to a comment. Email is never
 // echoed back to clients; it exists only for moderation and notifications.
-type CommentAuthor struct {
+type Author struct {
 	Name    string
 	Email   string
 	Website string
@@ -79,7 +79,7 @@ type CommentAuthor struct {
 // One round trip per field is the difference between a form that can be fixed
 // and a form that has to be resubmitted five times. The HTTP layer has to
 // aggregate anyway; doing it here means the rule holds for every caller.
-func (a CommentAuthor) Validate() error {
+func (a Author) Validate() error {
 	var problems apperr.ValidationList
 	collect := func(err error) {
 		problems = append(problems, apperr.Fields(err)...)
@@ -121,9 +121,9 @@ type Comment struct {
 	ID        string
 	PostSlug  string
 	ParentID  string
-	Author    CommentAuthor
+	Author    Author
 	Body      string
-	Status    CommentStatus
+	Status    Status
 	CreatedAt time.Time
 	UpdatedAt time.Time
 
@@ -184,7 +184,7 @@ type Query struct {
 	// is what the moderation queue asks for: an operator reviews what arrived,
 	// not one article at a time.
 	PostSlug string
-	Status   CommentStatus
+	Status   Status
 	// Keyword narrows the listing to comments whose author name, author email,
 	// body or post slug contains it, case-insensitively. It exists for the
 	// moderation console, where "did this person comment before?" is answered
@@ -247,7 +247,7 @@ type CountQuery struct {
 	PostSlugs []string
 	// Status narrows the count to one moderation state. Empty counts every
 	// state, which is only useful for an admin view.
-	Status CommentStatus
+	Status Status
 }
 
 // Validate reports whether the query can be executed as written.

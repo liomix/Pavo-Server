@@ -30,7 +30,7 @@ func newTestRouter(t *testing.T) http.Handler {
 	})
 }
 
-func do(t *testing.T, handler http.Handler, method, target string, headers map[string]string) *httptest.ResponseRecorder {
+func performRequest(t *testing.T, handler http.Handler, method, target string, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
 
 	req := httptest.NewRequest(method, target, nil)
@@ -71,7 +71,7 @@ func TestLikeEndpointAnswersCreatedThenOK(t *testing.T) {
 
 	handler := newTestRouter(t)
 
-	rec := do(t, handler, http.MethodPut, likePath("firefly", validVisitor), nil)
+	rec := performRequest(t, handler, http.MethodPut, likePath("firefly", validVisitor), nil)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("first PUT status = %d, want 201 (body %s)", rec.Code, rec.Body.String())
 	}
@@ -85,7 +85,7 @@ func TestLikeEndpointAnswersCreatedThenOK(t *testing.T) {
 
 	// A retried press is the same resource, so it answers 200 and the same
 	// numbers: this is what lets a client that timed out learn the outcome.
-	rec = do(t, handler, http.MethodPut, likePath("firefly", validVisitor), nil)
+	rec = performRequest(t, handler, http.MethodPut, likePath("firefly", validVisitor), nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("second PUT status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
 	}
@@ -100,11 +100,11 @@ func TestUnlikeEndpointIsIdempotent(t *testing.T) {
 
 	handler := newTestRouter(t)
 
-	if rec := do(t, handler, http.MethodPut, likePath("firefly", validVisitor), nil); rec.Code != http.StatusCreated {
+	if rec := performRequest(t, handler, http.MethodPut, likePath("firefly", validVisitor), nil); rec.Code != http.StatusCreated {
 		t.Fatalf("PUT status = %d, want 201", rec.Code)
 	}
 
-	rec := do(t, handler, http.MethodDelete, likePath("firefly", validVisitor), nil)
+	rec := performRequest(t, handler, http.MethodDelete, likePath("firefly", validVisitor), nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("DELETE status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
 	}
@@ -114,7 +114,7 @@ func TestUnlikeEndpointIsIdempotent(t *testing.T) {
 
 	// Registered deviation from 3.4: a repeated DELETE is not a 404, because a
 	// toggle whose "off" state is already on is not a failure.
-	rec = do(t, handler, http.MethodDelete, likePath("firefly", validVisitor), nil)
+	rec = performRequest(t, handler, http.MethodDelete, likePath("firefly", validVisitor), nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("repeated DELETE status = %d, want 200", rec.Code)
 	}
@@ -125,15 +125,15 @@ func TestTalliesEndpoint(t *testing.T) {
 
 	handler := newTestRouter(t)
 
-	if rec := do(t, handler, http.MethodPut, likePath("firefly", validVisitor), nil); rec.Code != http.StatusCreated {
+	if rec := performRequest(t, handler, http.MethodPut, likePath("firefly", validVisitor), nil); rec.Code != http.StatusCreated {
 		t.Fatalf("PUT status = %d, want 201", rec.Code)
 	}
-	if rec := do(t, handler, http.MethodPut, likePath("dynamic-2026-07-15-021127", "0123456789abcdef0123456789abcdef"), nil); rec.Code != http.StatusCreated {
+	if rec := performRequest(t, handler, http.MethodPut, likePath("dynamic-2026-07-15-021127", "0123456789abcdef0123456789abcdef"), nil); rec.Code != http.StatusCreated {
 		t.Fatalf("PUT status = %d, want 201", rec.Code)
 	}
 
 	target := "/api/v1/posts/likes?slugs=firefly,dynamic-2026-07-15-021127,archive"
-	rec := do(t, handler, http.MethodGet, target, map[string]string{like.VisitorHeader: validVisitor})
+	rec := performRequest(t, handler, http.MethodGet, target, map[string]string{like.VisitorHeader: validVisitor})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
 	}
@@ -168,11 +168,11 @@ func TestTalliesEndpointWithoutVisitor(t *testing.T) {
 
 	handler := newTestRouter(t)
 
-	if rec := do(t, handler, http.MethodPut, likePath("firefly", validVisitor), nil); rec.Code != http.StatusCreated {
+	if rec := performRequest(t, handler, http.MethodPut, likePath("firefly", validVisitor), nil); rec.Code != http.StatusCreated {
 		t.Fatalf("PUT status = %d, want 201", rec.Code)
 	}
 
-	rec := do(t, handler, http.MethodGet, "/api/v1/posts/likes?slugs=firefly", nil)
+	rec := performRequest(t, handler, http.MethodGet, "/api/v1/posts/likes?slugs=firefly", nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET status = %d, want 200", rec.Code)
 	}
@@ -193,7 +193,7 @@ func TestEncodedSlugStaysOneSegment(t *testing.T) {
 
 	// Article slugs may contain '/'. Escaping it is what keeps the slug in one
 	// path segment instead of turning the route into a 404.
-	rec := do(t, handler, http.MethodPut, likePath("guide%2Ffirefly-layout-system", validVisitor), nil)
+	rec := performRequest(t, handler, http.MethodPut, likePath("guide%2Ffirefly-layout-system", validVisitor), nil)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("PUT status = %d, want 201 (body %s)", rec.Code, rec.Body.String())
 	}
@@ -205,7 +205,7 @@ func TestEncodedSlugStaysOneSegment(t *testing.T) {
 func TestLikeEndpointRejectsShortVisitor(t *testing.T) {
 	t.Parallel()
 
-	rec := do(t, newTestRouter(t), http.MethodPut, likePath("firefly", "abc"), nil)
+	rec := performRequest(t, newTestRouter(t), http.MethodPut, likePath("firefly", "abc"), nil)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422 (body %s)", rec.Code, rec.Body.String())
 	}
@@ -230,7 +230,7 @@ func TestLikeEndpointRejectsShortVisitor(t *testing.T) {
 func TestTalliesEndpointRejectsMissingSlugs(t *testing.T) {
 	t.Parallel()
 
-	rec := do(t, newTestRouter(t), http.MethodGet, "/api/v1/posts/likes", nil)
+	rec := performRequest(t, newTestRouter(t), http.MethodGet, "/api/v1/posts/likes", nil)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422 (body %s)", rec.Code, rec.Body.String())
 	}
@@ -247,7 +247,7 @@ func TestTalliesEndpointRejectsTooManySlugs(t *testing.T) {
 		slugs = append(slugs, fmt.Sprintf("post-%d", i))
 	}
 
-	rec := do(t, newTestRouter(t), http.MethodGet,
+	rec := performRequest(t, newTestRouter(t), http.MethodGet,
 		"/api/v1/posts/likes?slugs="+strings.Join(slugs, ","), nil)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422 (body %s)", rec.Code, rec.Body.String())

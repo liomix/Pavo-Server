@@ -43,7 +43,7 @@ func (f *fakeModeration) List(_ context.Context, q ModerationQuery) (ModerationP
 	return ModerationPage{Items: items}, nil
 }
 
-func (f *fakeModeration) Counts(_ context.Context, q ModerationQuery) (map[string]int, error) {
+func (f *fakeModeration) Counts(_ context.Context, _ ModerationQuery) (map[string]int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 

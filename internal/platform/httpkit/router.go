@@ -136,7 +136,7 @@ func allowedMethods(mux *http.ServeMux, r *http.Request) string {
 // process that may no longer be running. A database ping belongs here once
 // readiness is meant to reflect the dependency, not just the process.
 func handleHealth(logger *slog.Logger) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+	return func(w http.ResponseWriter, _ *http.Request) {
 		WriteJSON(w, logger, http.StatusOK, healthPayload{Status: "ok"})
 	}
 }

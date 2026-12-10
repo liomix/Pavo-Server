@@ -335,7 +335,7 @@ func (h *commentHandler) publishComment(r *http.Request, slug string, req create
 	c, token, err := h.svc.CreateWithCredential(ctx, CreateInput{
 		PostSlug: slug,
 		ParentID: req.ParentID,
-		Author: CommentAuthor{
+		Author: Author{
 			Name:    req.Author.Name,
 			Email:   req.Author.Email,
 			Website: req.Author.Website,
@@ -448,13 +448,13 @@ func (h *commentHandler) updateStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req updateCommentStatusRequest
+	var req updateStatusRequest
 	if err := httpkit.DecodeJSON(w, r, h.maxBodySize, &req); err != nil {
 		httpkit.WriteError(w, r, h.logger, err)
 		return
 	}
 
-	c, err := h.svc.SetStatus(r.Context(), r.PathValue("id"), CommentStatus(req.Status))
+	c, err := h.svc.SetStatus(r.Context(), r.PathValue("id"), Status(req.Status))
 	if err != nil {
 		httpkit.WriteError(w, r, h.logger, err)
 		return
@@ -591,14 +591,14 @@ func (h *commentHandler) list(w http.ResponseWriter, r *http.Request) {
 
 // parseStatusFilter applies the public default: only approved comments are
 // listed unless the caller asks for a specific state or "all".
-func parseStatusFilter(raw string) (CommentStatus, error) {
+func parseStatusFilter(raw string) (Status, error) {
 	switch strings.TrimSpace(raw) {
 	case "":
 		return StatusApproved, nil
 	case "all":
 		return "", nil
 	default:
-		status := CommentStatus(strings.TrimSpace(raw))
+		status := Status(strings.TrimSpace(raw))
 		if !status.Valid() {
 			return "", &apperr.ValidationError{
 				Field:   "status",
@@ -645,10 +645,10 @@ func requestMeta(r *http.Request) RequestMeta {
 
 // truncateRunes cuts to at most max characters without splitting a multi-byte
 // character, which a text column would reject outright.
-func truncateRunes(value string, max int) string {
+func truncateRunes(value string, limit int) string {
 	runes := []rune(value)
-	if len(runes) <= max {
+	if len(runes) <= limit {
 		return value
 	}
-	return string(runes[:max])
+	return string(runes[:limit])
 }

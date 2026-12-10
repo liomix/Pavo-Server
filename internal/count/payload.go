@@ -18,11 +18,7 @@ type siteStatsPayload struct {
 
 // toSiteStatsPayload maps the domain snapshot to its wire form.
 func toSiteStatsPayload(stats SiteStats) siteStatsPayload {
-	return siteStatsPayload{
-		Views:     stats.Views,
-		Visitors:  stats.Visitors,
-		UpdatedAt: stats.UpdatedAt,
-	}
+	return siteStatsPayload(stats)
 }
 
 // recordPostViewRequest is the accepted request body for POST /count/posts/views.
@@ -46,5 +42,5 @@ type postViewsResponse struct {
 
 // toPostViewsPayload maps a count to its wire form.
 func toPostViewsPayload(counts PostViews) postViewsPayload {
-	return postViewsPayload{Slug: counts.Slug, Views: counts.Views}
+	return postViewsPayload(counts)
 }

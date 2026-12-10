@@ -78,12 +78,12 @@ func newTestRouterWithToken(t *testing.T, maxBody int64, adminToken string) http
 	})
 }
 
-func do(t *testing.T, handler http.Handler, method, target, body string) *httptest.ResponseRecorder {
+func performRequest(t *testing.T, handler http.Handler, method, target, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	return doWithToken(t, handler, method, target, body, "")
+	return performRequestWithToken(t, handler, method, target, body, "")
 }
 
-func doWithToken(t *testing.T, handler http.Handler, method, target, body, token string) *httptest.ResponseRecorder {
+func performRequestWithToken(t *testing.T, handler http.Handler, method, target, body, token string) *httptest.ResponseRecorder {
 	t.Helper()
 
 	var reader io.Reader
@@ -134,7 +134,7 @@ func TestCreateComment(t *testing.T) {
 	t.Parallel()
 
 	router := newTestRouter(t, 0)
-	rec := do(t, router, http.MethodPost, "/api/v1/posts/hello-astro/comments", createBody("Ada", "Great write-up."))
+	rec := performRequest(t, router, http.MethodPost, "/api/v1/posts/hello-astro/comments", createBody("Ada", "Great write-up."))
 
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusCreated, rec.Body.String())
@@ -230,7 +230,7 @@ func TestCreateCommentRejectsBadRequests(t *testing.T) {
 			t.Parallel()
 
 			router := newTestRouter(t, tt.maxBody)
-			rec := do(t, router, http.MethodPost, tt.path, tt.body)
+			rec := performRequest(t, router, http.MethodPost, tt.path, tt.body)
 
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d (body: %s)", rec.Code, tt.wantStatus, rec.Body.String())
@@ -260,7 +260,7 @@ func TestCreateCommentRejectsBadRequests(t *testing.T) {
 func TestCreateCommentReportsEveryBadField(t *testing.T) {
 	t.Parallel()
 
-	rec := do(t, newTestRouter(t, 0), http.MethodPost, "/api/v1/posts/hello/comments",
+	rec := performRequest(t, newTestRouter(t, 0), http.MethodPost, "/api/v1/posts/hello/comments",
 		`{"author":{"name":"","email":"not-an-email"},"body":""}`)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusUnprocessableEntity, rec.Body.String())
@@ -285,17 +285,17 @@ func TestGetComment(t *testing.T) {
 	t.Parallel()
 
 	router := newTestRouterWithToken(t, 0, testAdminToken)
-	created := decodeComment(t, do(t, router, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Ada", "hi there")))
+	created := decodeComment(t, performRequest(t, router, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Ada", "hi there")))
 
 	// A pending comment is not public yet: an unauthenticated reader gets the
 	// same answer as for an ID that does not exist.
-	public := do(t, router, http.MethodGet, "/api/v1/comments/"+created.ID, "")
+	public := performRequest(t, router, http.MethodGet, "/api/v1/comments/"+created.ID, "")
 	if public.Code != http.StatusNotFound {
 		t.Fatalf("public status = %d, want %d (body: %s)", public.Code, http.StatusNotFound, public.Body.String())
 	}
 
 	// The moderator can read what is waiting for review.
-	admin := doWithToken(t, router, http.MethodGet, "/api/v1/comments/"+created.ID, "", testAdminToken)
+	admin := performRequestWithToken(t, router, http.MethodGet, "/api/v1/comments/"+created.ID, "", testAdminToken)
 	if admin.Code != http.StatusOK {
 		t.Fatalf("admin status = %d, want %d (body: %s)", admin.Code, http.StatusOK, admin.Body.String())
 	}
@@ -304,16 +304,16 @@ func TestGetComment(t *testing.T) {
 	}
 
 	// Once approved it becomes readable by everyone.
-	approved := doWithToken(t, router, http.MethodPatch, "/api/v1/comments/"+created.ID+"/status",
+	approved := performRequestWithToken(t, router, http.MethodPatch, "/api/v1/comments/"+created.ID+"/status",
 		`{"status":"approved"}`, testAdminToken)
 	if approved.Code != http.StatusOK {
 		t.Fatalf("approve status = %d, want %d (body: %s)", approved.Code, http.StatusOK, approved.Body.String())
 	}
-	if rec := do(t, router, http.MethodGet, "/api/v1/comments/"+created.ID, ""); rec.Code != http.StatusOK {
+	if rec := performRequest(t, router, http.MethodGet, "/api/v1/comments/"+created.ID, ""); rec.Code != http.StatusOK {
 		t.Fatalf("approved public status = %d, want %d", rec.Code, http.StatusOK)
 	}
 
-	missing := do(t, router, http.MethodGet, "/api/v1/comments/unknown", "")
+	missing := performRequest(t, router, http.MethodGet, "/api/v1/comments/unknown", "")
 	if missing.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want %d", missing.Code, http.StatusNotFound)
 	}
@@ -322,13 +322,13 @@ func TestGetComment(t *testing.T) {
 	}
 }
 
-func TestUpdateCommentStatus(t *testing.T) {
+func TestUpdateStatus(t *testing.T) {
 	t.Parallel()
 
 	router := newTestRouterWithToken(t, 0, testAdminToken)
-	created := decodeComment(t, do(t, router, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Ada", "hi")))
+	created := decodeComment(t, performRequest(t, router, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Ada", "hi")))
 
-	rec := doWithToken(t, router, http.MethodPatch, "/api/v1/comments/"+created.ID+"/status",
+	rec := performRequestWithToken(t, router, http.MethodPatch, "/api/v1/comments/"+created.ID+"/status",
 		`{"status":"approved"}`, testAdminToken)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body.String())
@@ -338,17 +338,17 @@ func TestUpdateCommentStatus(t *testing.T) {
 	}
 
 	// The approved comment now shows up in the public listing.
-	list := do(t, router, http.MethodGet, "/api/v1/posts/hello/comments", "")
+	list := performRequest(t, router, http.MethodGet, "/api/v1/posts/hello/comments", "")
 	if !strings.Contains(list.Body.String(), created.ID) {
 		t.Errorf("listing %s does not contain the approved comment %s", list.Body.String(), created.ID)
 	}
 }
 
-func TestUpdateCommentStatusRejectsBadInput(t *testing.T) {
+func TestUpdateStatusRejectsBadInput(t *testing.T) {
 	t.Parallel()
 
 	router := newTestRouterWithToken(t, 0, testAdminToken)
-	created := decodeComment(t, do(t, router, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Ada", "hi")))
+	created := decodeComment(t, performRequest(t, router, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Ada", "hi")))
 
 	tests := []struct {
 		name      string
@@ -367,7 +367,7 @@ func TestUpdateCommentStatusRejectsBadInput(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			rec := doWithToken(t, router, http.MethodPatch, tt.target, tt.body, testAdminToken)
+			rec := performRequestWithToken(t, router, http.MethodPatch, tt.target, tt.body, testAdminToken)
 			if rec.Code != tt.wantCode {
 				t.Fatalf("status = %d, want %d (body: %s)", rec.Code, tt.wantCode, rec.Body.String())
 			}
@@ -386,11 +386,11 @@ func TestDeleteComment(t *testing.T) {
 	t.Parallel()
 
 	router := newTestRouterWithToken(t, 0, testAdminToken)
-	parent := decodeComment(t, do(t, router, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Ada", "top")))
-	reply := decodeComment(t, do(t, router, http.MethodPost, "/api/v1/posts/hello/comments",
+	parent := decodeComment(t, performRequest(t, router, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Ada", "top")))
+	reply := decodeComment(t, performRequest(t, router, http.MethodPost, "/api/v1/posts/hello/comments",
 		fmt.Sprintf(`{"author":{"name":"Bob"},"body":"reply","parentId":%q}`, parent.ID)))
 
-	rec := doWithToken(t, router, http.MethodDelete, "/api/v1/comments/"+parent.ID, "", testAdminToken)
+	rec := performRequestWithToken(t, router, http.MethodDelete, "/api/v1/comments/"+parent.ID, "", testAdminToken)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusNoContent, rec.Body.String())
 	}
@@ -400,13 +400,13 @@ func TestDeleteComment(t *testing.T) {
 
 	// Both the comment and its reply are gone.
 	for _, id := range []string{parent.ID, reply.ID} {
-		rec := doWithToken(t, router, http.MethodGet, "/api/v1/comments/"+id, "", testAdminToken)
+		rec := performRequestWithToken(t, router, http.MethodGet, "/api/v1/comments/"+id, "", testAdminToken)
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s = %d, want %d after cascade delete", id, rec.Code, http.StatusNotFound)
 		}
 	}
 
-	if again := doWithToken(t, router, http.MethodDelete, "/api/v1/comments/"+parent.ID, "", testAdminToken); again.Code != http.StatusNotFound {
+	if again := performRequestWithToken(t, router, http.MethodDelete, "/api/v1/comments/"+parent.ID, "", testAdminToken); again.Code != http.StatusNotFound {
 		t.Errorf("second delete = %d, want %d", again.Code, http.StatusNotFound)
 	}
 }
@@ -419,30 +419,30 @@ func TestDeleteWithAuthorToken(t *testing.T) {
 	t.Parallel()
 
 	router := newTestRouterWithToken(t, 0, testAdminToken)
-	mine := decodeComment(t, do(t, router, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Ada", "mine")))
-	other := decodeComment(t, do(t, router, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Bob", "theirs")))
+	mine := decodeComment(t, performRequest(t, router, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Ada", "mine")))
+	other := decodeComment(t, performRequest(t, router, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Bob", "theirs")))
 
 	if mine.DeleteToken == "" {
 		t.Fatal("create response carried no deleteToken")
 	}
 	// A read never hands it back: the author is the only holder.
-	if read := decodeComment(t, doWithToken(t, router, http.MethodGet, "/api/v1/comments/"+mine.ID, "", testAdminToken)); read.DeleteToken != "" {
+	if read := decodeComment(t, performRequestWithToken(t, router, http.MethodGet, "/api/v1/comments/"+mine.ID, "", testAdminToken)); read.DeleteToken != "" {
 		t.Errorf("GET returned deleteToken %q, want it omitted on reads", read.DeleteToken)
 	}
 
 	// Someone else's credential does not unlock this comment.
-	if rec := doWithToken(t, router, http.MethodDelete, "/api/v1/comments/"+mine.ID, "", other.DeleteToken); rec.Code != http.StatusUnauthorized {
+	if rec := performRequestWithToken(t, router, http.MethodDelete, "/api/v1/comments/"+mine.ID, "", other.DeleteToken); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("foreign token = %d, want %d", rec.Code, http.StatusUnauthorized)
 	}
-	if rec := doWithToken(t, router, http.MethodGet, "/api/v1/comments/"+mine.ID, "", testAdminToken); rec.Code != http.StatusOK {
+	if rec := performRequestWithToken(t, router, http.MethodGet, "/api/v1/comments/"+mine.ID, "", testAdminToken); rec.Code != http.StatusOK {
 		t.Fatalf("comment is gone after a rejected delete (GET = %d)", rec.Code)
 	}
 
-	rec := doWithToken(t, router, http.MethodDelete, "/api/v1/comments/"+mine.ID, "", mine.DeleteToken)
+	rec := performRequestWithToken(t, router, http.MethodDelete, "/api/v1/comments/"+mine.ID, "", mine.DeleteToken)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("author delete = %d, want %d (body: %s)", rec.Code, http.StatusNoContent, rec.Body.String())
 	}
-	if again := doWithToken(t, router, http.MethodDelete, "/api/v1/comments/"+mine.ID, "", mine.DeleteToken); again.Code != http.StatusNotFound {
+	if again := performRequestWithToken(t, router, http.MethodDelete, "/api/v1/comments/"+mine.ID, "", mine.DeleteToken); again.Code != http.StatusNotFound {
 		t.Errorf("second author delete = %d, want %d", again.Code, http.StatusNotFound)
 	}
 }
@@ -454,23 +454,23 @@ func TestModerationRoutesNeedTheAdminToken(t *testing.T) {
 	// still has a route — authors hold their own credentials — but a request
 	// with no credential has nothing to present and is told so.
 	open := newTestRouter(t, 0)
-	created := decodeComment(t, do(t, open, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Ada", "hi")))
-	if rec := do(t, open, http.MethodPatch, "/api/v1/comments/"+created.ID+"/status", `{"status":"approved"}`); rec.Code != http.StatusNotFound {
+	created := decodeComment(t, performRequest(t, open, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Ada", "hi")))
+	if rec := performRequest(t, open, http.MethodPatch, "/api/v1/comments/"+created.ID+"/status", `{"status":"approved"}`); rec.Code != http.StatusNotFound {
 		t.Errorf("unconfigured PATCH = %d, want %d", rec.Code, http.StatusNotFound)
 	}
-	if rec := do(t, open, http.MethodDelete, "/api/v1/comments/"+created.ID, ""); rec.Code != http.StatusUnauthorized {
+	if rec := performRequest(t, open, http.MethodDelete, "/api/v1/comments/"+created.ID, ""); rec.Code != http.StatusUnauthorized {
 		t.Errorf("unconfigured DELETE without credentials = %d, want %d", rec.Code, http.StatusUnauthorized)
 	}
-	if rec := doWithToken(t, open, http.MethodDelete, "/api/v1/comments/"+created.ID, "", created.DeleteToken); rec.Code != http.StatusNoContent {
+	if rec := performRequestWithToken(t, open, http.MethodDelete, "/api/v1/comments/"+created.ID, "", created.DeleteToken); rec.Code != http.StatusNoContent {
 		t.Errorf("author DELETE without an admin token = %d, want %d", rec.Code, http.StatusNoContent)
 	}
 
 	// With a token, a missing or wrong one is rejected with 401 and a challenge.
 	guarded := newTestRouterWithToken(t, 0, testAdminToken)
-	created = decodeComment(t, do(t, guarded, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Ada", "hi")))
+	created = decodeComment(t, performRequest(t, guarded, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Ada", "hi")))
 
 	for _, token := range []string{"", "wrong-token-000000000"} {
-		rec := doWithToken(t, guarded, http.MethodPatch, "/api/v1/comments/"+created.ID+"/status", `{"status":"approved"}`, token)
+		rec := performRequestWithToken(t, guarded, http.MethodPatch, "/api/v1/comments/"+created.ID+"/status", `{"status":"approved"}`, token)
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("status = %d, want %d (token %q)", rec.Code, http.StatusUnauthorized, token)
 		}
@@ -505,7 +505,7 @@ func TestListComments(t *testing.T) {
 
 	router := newTestRouterWithToken(t, 0, testAdminToken)
 	for _, body := range []string{"first", "second"} {
-		rec := do(t, router, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Ada", body))
+		rec := performRequest(t, router, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Ada", body))
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("seed status = %d, want %d", rec.Code, http.StatusCreated)
 		}
@@ -514,7 +514,7 @@ func TestListComments(t *testing.T) {
 	t.Run("pending comments are not public", func(t *testing.T) {
 		t.Parallel()
 
-		rec := do(t, router, http.MethodGet, "/api/v1/posts/hello/comments", "")
+		rec := performRequest(t, router, http.MethodGet, "/api/v1/posts/hello/comments", "")
 		got := decodeList(t, rec)
 		if len(got.Items) != 0 {
 			t.Errorf("items = %+v, want none while comments await moderation", got.Items)
@@ -535,7 +535,7 @@ func TestListComments(t *testing.T) {
 		// Reading the queue is the moderator's job. Silently answering with an
 		// empty list would be worse: the caller would think there is nothing to
 		// review.
-		rec := do(t, router, http.MethodGet, "/api/v1/posts/hello/comments?status=pending", "")
+		rec := performRequest(t, router, http.MethodGet, "/api/v1/posts/hello/comments?status=pending", "")
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusUnauthorized, rec.Body.String())
 		}
@@ -547,7 +547,7 @@ func TestListComments(t *testing.T) {
 	t.Run("moderator sees the queue uncached", func(t *testing.T) {
 		t.Parallel()
 
-		rec := doWithToken(t, router, http.MethodGet, "/api/v1/posts/hello/comments?status=pending", "", testAdminToken)
+		rec := performRequestWithToken(t, router, http.MethodGet, "/api/v1/posts/hello/comments?status=pending", "", testAdminToken)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body.String())
 		}
@@ -573,7 +573,7 @@ func TestListComments(t *testing.T) {
 	t.Run("cursor walks the thread without repeating", func(t *testing.T) {
 		t.Parallel()
 
-		first := decodeList(t, doWithToken(t, router, http.MethodGet,
+		first := decodeList(t, performRequestWithToken(t, router, http.MethodGet,
 			"/api/v1/posts/hello/comments?status=all&limit=1", "", testAdminToken))
 		if len(first.Items) != 1 {
 			t.Fatalf("page 1 = %+v, want exactly one item", first.Items)
@@ -582,7 +582,7 @@ func TestListComments(t *testing.T) {
 			t.Fatal("nextCursor = null on a page that is not the last one")
 		}
 
-		second := decodeList(t, doWithToken(t, router, http.MethodGet,
+		second := decodeList(t, performRequestWithToken(t, router, http.MethodGet,
 			"/api/v1/posts/hello/comments?status=all&limit=1&cursor="+*first.NextCursor, "", testAdminToken))
 		if len(second.Items) != 1 {
 			t.Fatalf("page 2 = %+v, want exactly one item", second.Items)
@@ -608,7 +608,7 @@ func TestListComments(t *testing.T) {
 	t.Run("root comments report a null parent", func(t *testing.T) {
 		t.Parallel()
 
-		got := decodeList(t, doWithToken(t, router, http.MethodGet,
+		got := decodeList(t, performRequestWithToken(t, router, http.MethodGet,
 			"/api/v1/posts/hello/comments?status=all&limit=1", "", testAdminToken))
 		if got.Items[0].ParentID != nil {
 			t.Errorf("parentId = %q, want null for a top-level comment", *got.Items[0].ParentID)
@@ -620,7 +620,7 @@ func TestListComments(t *testing.T) {
 
 		// A cursor this API never issued cannot be a validation failure: there
 		// is no field the client can correct, only a token to drop.
-		rec := do(t, router, http.MethodGet, "/api/v1/posts/hello/comments?cursor=not-a-cursor", "")
+		rec := performRequest(t, router, http.MethodGet, "/api/v1/posts/hello/comments?cursor=not-a-cursor", "")
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusBadRequest, rec.Body.String())
 		}
@@ -632,10 +632,10 @@ func TestListComments(t *testing.T) {
 	t.Run("invalid query", func(t *testing.T) {
 		t.Parallel()
 
-		if rec := do(t, router, http.MethodGet, "/api/v1/posts/hello/comments?limit=abc", ""); rec.Code != http.StatusUnprocessableEntity {
+		if rec := performRequest(t, router, http.MethodGet, "/api/v1/posts/hello/comments?limit=abc", ""); rec.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnprocessableEntity)
 		}
-		if rec := do(t, router, http.MethodGet, "/api/v1/posts/hello/comments?status=archived", ""); rec.Code != http.StatusUnprocessableEntity {
+		if rec := performRequest(t, router, http.MethodGet, "/api/v1/posts/hello/comments?status=archived", ""); rec.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("unknown status = %d, want %d", rec.Code, http.StatusUnprocessableEntity)
 		}
 	})
@@ -664,7 +664,7 @@ func TestCountComments(t *testing.T) {
 	router := newTestRouterWithToken(t, 0, testAdminToken)
 	publish := func(slug, body string, approved bool) {
 		t.Helper()
-		rec := do(t, router, http.MethodPost, "/api/v1/posts/"+slug+"/comments", createBody("Ada", body))
+		rec := performRequest(t, router, http.MethodPost, "/api/v1/posts/"+slug+"/comments", createBody("Ada", body))
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("seed status = %d, want %d (body: %s)", rec.Code, http.StatusCreated, rec.Body.String())
 		}
@@ -672,7 +672,7 @@ func TestCountComments(t *testing.T) {
 			return
 		}
 		id := decodeComment(t, rec).ID
-		rec = doWithToken(t, router, http.MethodPatch, "/api/v1/comments/"+id+"/status", `{"status":"approved"}`, testAdminToken)
+		rec = performRequestWithToken(t, router, http.MethodPatch, "/api/v1/comments/"+id+"/status", `{"status":"approved"}`, testAdminToken)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("approve status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body.String())
 		}
@@ -683,7 +683,7 @@ func TestCountComments(t *testing.T) {
 	publish("hello", "waiting", false)
 	publish("other", "third", true)
 
-	rec := do(t, router, http.MethodGet, "/api/v1/comments/counts?slugs=hello,other,silent", "")
+	rec := performRequest(t, router, http.MethodGet, "/api/v1/comments/counts?slugs=hello,other,silent", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body.String())
 	}
@@ -710,7 +710,7 @@ func TestCountCommentsIsNotTreatedAsCommentID(t *testing.T) {
 	t.Parallel()
 
 	router := newTestRouter(t, 0)
-	rec := do(t, router, http.MethodGet, "/api/v1/comments/counts", "")
+	rec := performRequest(t, router, http.MethodGet, "/api/v1/comments/counts", "")
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusUnprocessableEntity, rec.Body.String())
 	}
@@ -730,7 +730,7 @@ func TestCountCommentsRejectsBadBatches(t *testing.T) {
 		"/api/v1/comments/counts?slugs=,",
 		"/api/v1/comments/counts?slugs=hello%20world",
 	} {
-		rec := do(t, router, http.MethodGet, target, "")
+		rec := performRequest(t, router, http.MethodGet, target, "")
 		if rec.Code != http.StatusUnprocessableEntity {
 			t.Errorf("%s status = %d, want %d (body: %s)", target, rec.Code, http.StatusUnprocessableEntity, rec.Body.String())
 		}
@@ -795,13 +795,13 @@ func TestModerationAcceptsAnAdminSession(t *testing.T) {
 		})
 	})
 
-	created := decodeComment(t, do(t, router, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Ada", "hi")))
+	created := decodeComment(t, performRequest(t, router, http.MethodPost, "/api/v1/posts/hello/comments", createBody("Ada", "hi")))
 
-	if rec := doWithToken(t, router, http.MethodPatch, "/api/v1/comments/"+created.ID+"/status", `{"status":"approved"}`, "wrong"); rec.Code != http.StatusUnauthorized {
+	if rec := performRequestWithToken(t, router, http.MethodPatch, "/api/v1/comments/"+created.ID+"/status", `{"status":"approved"}`, "wrong"); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("PATCH with a foreign token = %d, want %d", rec.Code, http.StatusUnauthorized)
 	}
 
-	rec := doWithToken(t, router, http.MethodPatch, "/api/v1/comments/"+created.ID+"/status", `{"status":"approved"}`, sessionToken)
+	rec := performRequestWithToken(t, router, http.MethodPatch, "/api/v1/comments/"+created.ID+"/status", `{"status":"approved"}`, sessionToken)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH with a session = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body.String())
 	}
@@ -825,7 +825,7 @@ func TestModerationAcceptsAnAdminSession(t *testing.T) {
 
 	// The queue is readable with the same credential, and the response must not
 	// be cached: it was answered to a credential.
-	rec = doWithToken(t, router, http.MethodGet, "/api/v1/posts/hello/comments?status=pending", "", sessionToken)
+	rec = performRequestWithToken(t, router, http.MethodGet, "/api/v1/posts/hello/comments?status=pending", "", sessionToken)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("queue status = %d, want %d", rec.Code, http.StatusOK)
 	}
@@ -835,7 +835,7 @@ func TestModerationAcceptsAnAdminSession(t *testing.T) {
 
 	// Deleting as an administrator is audited too, and does not need the
 	// author's per-comment credential.
-	rec = doWithToken(t, router, http.MethodDelete, "/api/v1/comments/"+created.ID, "", sessionToken)
+	rec = performRequestWithToken(t, router, http.MethodDelete, "/api/v1/comments/"+created.ID, "", sessionToken)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("DELETE with a session = %d, want %d (body: %s)", rec.Code, http.StatusNoContent, rec.Body.String())
 	}
@@ -861,7 +861,7 @@ func TestCommentPayloadFlagsTheOwner(t *testing.T) {
 		})
 	})
 
-	owner := do(t, router, http.MethodPost, "/api/v1/posts/hello/comments",
+	owner := performRequest(t, router, http.MethodPost, "/api/v1/posts/hello/comments",
 		`{"author":{"name":"站长","email":"owner@example.com"},"body":"这是站长自己说的话","ownerKey":"0123456789abcdef"}`)
 	if owner.Code != http.StatusCreated {
 		t.Fatalf("owner POST = %d, want 201 (body: %s)", owner.Code, owner.Body.String())
@@ -870,7 +870,7 @@ func TestCommentPayloadFlagsTheOwner(t *testing.T) {
 		t.Errorf("owner comment is not flagged:/n%s", owner.Body.String())
 	}
 
-	reader := do(t, router, http.MethodPost, "/api/v1/posts/hello/comments",
+	reader := performRequest(t, router, http.MethodPost, "/api/v1/posts/hello/comments",
 		`{"author":{"name":"读者","email":"reader@example.com"},"body":"这是读者说的话"}`)
 	if reader.Code != http.StatusCreated {
 		t.Fatalf("reader POST = %d, want 201 (body: %s)", reader.Code, reader.Body.String())
@@ -900,7 +900,7 @@ func TestOwnerKeyGuardsTheBadge(t *testing.T) {
 	})
 
 	post := func(body string) *httptest.ResponseRecorder {
-		return do(t, router, http.MethodPost, "/api/v1/posts/hello/comments", body)
+		return performRequest(t, router, http.MethodPost, "/api/v1/posts/hello/comments", body)
 	}
 
 	// The address alone is refused: the request never reaches the repository.
@@ -950,7 +950,7 @@ func TestOwnerAddressRefusedWithoutConfiguredKey(t *testing.T) {
 		})
 	})
 
-	resp := do(t, router, http.MethodPost, "/api/v1/posts/hello/comments",
+	resp := performRequest(t, router, http.MethodPost, "/api/v1/posts/hello/comments",
 		`{"author":{"name":"站长","email":"owner@example.com"},"body":"没有配置令牌"}`)
 	if resp.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422", resp.Code)
@@ -960,7 +960,7 @@ func TestOwnerAddressRefusedWithoutConfiguredKey(t *testing.T) {
 	}
 
 	// Everybody else is unaffected: the key guard only exists on owner addresses.
-	reader := do(t, router, http.MethodPost, "/api/v1/posts/hello/comments",
+	reader := performRequest(t, router, http.MethodPost, "/api/v1/posts/hello/comments",
 		`{"author":{"name":"读者","email":"reader@example.com"},"body":"你好"}`)
 	if reader.Code != http.StatusCreated {
 		t.Fatalf("reader POST = %d, want 201 (body: %s)", reader.Code, reader.Body.String())

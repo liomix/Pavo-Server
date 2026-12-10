@@ -249,11 +249,7 @@ func (h *adminHandler) createAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	account, err := h.svc.CreateAccount(r.Context(), CreateAccountInput{
-		Username:    req.Username,
-		DisplayName: req.DisplayName,
-		Password:    req.Password,
-	}, h.actor(r, p))
+	account, err := h.svc.CreateAccount(r.Context(), CreateAccountInput(req), h.actor(r, p))
 	if err != nil {
 		httpkit.WriteError(w, r, h.logger, err)
 		return
@@ -325,10 +321,7 @@ func (h *adminHandler) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := h.svc.ChangePassword(r.Context(), r.PathValue("id"), ChangePasswordInput{
-		CurrentPassword: req.CurrentPassword,
-		NewPassword:     req.NewPassword,
-	}, h.actor(r, p))
+	err := h.svc.ChangePassword(r.Context(), r.PathValue("id"), ChangePasswordInput(req), h.actor(r, p))
 	if err != nil {
 		httpkit.WriteError(w, r, h.logger, err)
 		return
@@ -466,9 +459,9 @@ func requestOrigin(r *http.Request) (ip, userAgent string) {
 // truncateRunes cuts a string to at most max characters, counting runes so a
 // multi-byte user agent cannot be cut mid-character and rejected by the text
 // column.
-func truncateRunes(value string, max int) string {
-	if utf8.RuneCountInString(value) <= max {
+func truncateRunes(value string, limit int) string {
+	if utf8.RuneCountInString(value) <= limit {
 		return value
 	}
-	return string([]rune(value)[:max])
+	return string([]rune(value)[:limit])
 }

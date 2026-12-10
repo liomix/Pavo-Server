@@ -34,7 +34,7 @@ func newTestRouter(t *testing.T, maxBody int64) http.Handler {
 	})
 }
 
-func do(t *testing.T, handler http.Handler, method, target, body string) *httptest.ResponseRecorder {
+func performRequest(t *testing.T, handler http.Handler, method, target, body string) *httptest.ResponseRecorder {
 	t.Helper()
 
 	var reader io.Reader
@@ -70,7 +70,7 @@ func TestRecordSiteVisitEndpoint(t *testing.T) {
 	t.Parallel()
 
 	router := newTestRouter(t, 0)
-	rec := do(t, router, http.MethodPost, "/api/v1/count/site/visits", `{"visitorId":"visitor-1"}`)
+	rec := performRequest(t, router, http.MethodPost, "/api/v1/count/site/visits", `{"visitorId":"visitor-1"}`)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body.String())
@@ -93,12 +93,12 @@ func TestRecordSiteVisitDedupesVisitor(t *testing.T) {
 
 	router := newTestRouter(t, 0)
 	for i := 0; i < 2; i++ {
-		if rec := do(t, router, http.MethodPost, "/api/v1/count/site/visits", `{"visitorId":"visitor-1"}`); rec.Code != http.StatusOK {
+		if rec := performRequest(t, router, http.MethodPost, "/api/v1/count/site/visits", `{"visitorId":"visitor-1"}`); rec.Code != http.StatusOK {
 			t.Fatalf("attempt %d: status = %d, want %d", i+1, rec.Code, http.StatusOK)
 		}
 	}
 
-	got := decodeStats(t, do(t, router, http.MethodGet, "/api/v1/count/site", ""))
+	got := decodeStats(t, performRequest(t, router, http.MethodGet, "/api/v1/count/site", ""))
 	if got.Views != 2 {
 		t.Errorf("views = %d, want 2", got.Views)
 	}
@@ -111,7 +111,7 @@ func TestRecordSiteVisitEndpointWithoutVisitorID(t *testing.T) {
 	t.Parallel()
 
 	router := newTestRouter(t, 0)
-	rec := do(t, router, http.MethodPost, "/api/v1/count/site/visits", `{}`)
+	rec := performRequest(t, router, http.MethodPost, "/api/v1/count/site/visits", `{}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body.String())
 	}
@@ -129,7 +129,7 @@ func TestSiteStatsEndpointStartsEmpty(t *testing.T) {
 	t.Parallel()
 
 	router := newTestRouter(t, 0)
-	rec := do(t, router, http.MethodGet, "/api/v1/count/site", "")
+	rec := performRequest(t, router, http.MethodGet, "/api/v1/count/site", "")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body.String())
@@ -156,7 +156,7 @@ func TestRegisterRoutesDefaults(t *testing.T) {
 	mux := http.NewServeMux()
 	count.RegisterRoutes(mux, nil, svc, count.HTTPConfig{})
 
-	rec := do(t, mux, http.MethodPost, "/api/v1/count/site/visits", `{"visitorId":"visitor-1"}`)
+	rec := performRequest(t, mux, http.MethodPost, "/api/v1/count/site/visits", `{"visitorId":"visitor-1"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body.String())
 	}
@@ -173,7 +173,7 @@ func TestSiteStatsEndpointReportsRepositoryFailure(t *testing.T) {
 		count.RegisterRoutes(mux, discardLogger(), svc, count.HTTPConfig{})
 	})
 
-	rec := do(t, router, http.MethodGet, "/api/v1/count/site", "")
+	rec := performRequest(t, router, http.MethodGet, "/api/v1/count/site", "")
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusServiceUnavailable, rec.Body.String())
 	}
@@ -241,7 +241,7 @@ func TestRecordSiteVisitRejectsBadRequest(t *testing.T) {
 			t.Parallel()
 
 			router := newTestRouter(t, tt.maxBody)
-			rec := do(t, router, http.MethodPost, "/api/v1/count/site/visits", tt.body)
+			rec := performRequest(t, router, http.MethodPost, "/api/v1/count/site/visits", tt.body)
 
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d (body: %s)", rec.Code, tt.wantStatus, rec.Body.String())
@@ -272,7 +272,7 @@ func TestRecordSiteVisitRejectsBadRequest(t *testing.T) {
 			}
 
 			// A rejected visit must not have been counted.
-			stats := decodeStats(t, do(t, router, http.MethodGet, "/api/v1/count/site", ""))
+			stats := decodeStats(t, performRequest(t, router, http.MethodGet, "/api/v1/count/site", ""))
 			if stats.Views != 0 {
 				t.Errorf("views = %d after a rejected visit, want 0", stats.Views)
 			}
@@ -301,7 +301,7 @@ func TestReadEndpointsStateTheirCaching(t *testing.T) {
 
 	router := newTestRouter(t, 0)
 
-	read := do(t, router, http.MethodGet, "/api/v1/count/site", "")
+	read := performRequest(t, router, http.MethodGet, "/api/v1/count/site", "")
 	if got := read.Header().Get("Cache-Control"); got != httpkit.CachePublicRevalidate {
 		t.Errorf("GET Cache-Control = %q, want %q", got, httpkit.CachePublicRevalidate)
 	}
@@ -309,7 +309,7 @@ func TestReadEndpointsStateTheirCaching(t *testing.T) {
 		t.Error("no ETag on a revalidatable read")
 	}
 
-	write := do(t, router, http.MethodPost, "/api/v1/count/site/visits", `{"visitorId":"v1"}`)
+	write := performRequest(t, router, http.MethodPost, "/api/v1/count/site/visits", `{"visitorId":"v1"}`)
 	if got := write.Header().Get("Cache-Control"); got != httpkit.CacheNoStore {
 		t.Errorf("POST Cache-Control = %q, want %q", got, httpkit.CacheNoStore)
 	}
@@ -329,7 +329,7 @@ func TestRecordPostViewEndpoint(t *testing.T) {
 
 	router := newTestRouter(t, 0)
 
-	first := do(t, router, http.MethodPost, "/api/v1/count/posts/views", `{"slug":"hello-astro"}`)
+	first := performRequest(t, router, http.MethodPost, "/api/v1/count/posts/views", `{"slug":"hello-astro"}`)
 	if first.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d (body: %s)", first.Code, http.StatusOK, first.Body.String())
 	}
@@ -341,7 +341,7 @@ func TestRecordPostViewEndpoint(t *testing.T) {
 		t.Errorf("response = %+v, want {hello-astro 1}", got)
 	}
 
-	second := do(t, router, http.MethodPost, "/api/v1/count/posts/views", `{"slug":"hello-astro"}`)
+	second := performRequest(t, router, http.MethodPost, "/api/v1/count/posts/views", `{"slug":"hello-astro"}`)
 	if err := json.Unmarshal(second.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode response %q: %v", second.Body.String(), err)
 	}
@@ -355,11 +355,11 @@ func TestPostViewsEndpoint(t *testing.T) {
 
 	router := newTestRouter(t, 0)
 	for i := 0; i < 3; i++ {
-		do(t, router, http.MethodPost, "/api/v1/count/posts/views", `{"slug":"a"}`)
+		performRequest(t, router, http.MethodPost, "/api/v1/count/posts/views", `{"slug":"a"}`)
 	}
-	do(t, router, http.MethodPost, "/api/v1/count/posts/views", `{"slug":"notes/2026/nested"}`)
+	performRequest(t, router, http.MethodPost, "/api/v1/count/posts/views", `{"slug":"notes/2026/nested"}`)
 
-	rec := do(t, router, http.MethodGet, "/api/v1/count/posts?slugs=a,%20notes/2026/nested,never-read", "")
+	rec := performRequest(t, router, http.MethodGet, "/api/v1/count/posts?slugs=a,%20notes/2026/nested,never-read", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body.String())
 	}
@@ -446,7 +446,7 @@ func TestPostViewEndpointsRejectBadRequest(t *testing.T) {
 			t.Parallel()
 
 			router := newTestRouter(t, 0)
-			rec := do(t, router, tt.method, tt.target, tt.body)
+			rec := performRequest(t, router, tt.method, tt.target, tt.body)
 
 			if tt.wantField == "" {
 				if rec.Code != http.StatusOK {

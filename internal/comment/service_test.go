@@ -94,13 +94,13 @@ func (f *fakeRepository) CountByPost(_ context.Context, q comment.CountQuery) (m
 	return counts, nil
 }
 
-func (f *fakeRepository) CountByStatus(_ context.Context, q comment.Query) (map[comment.CommentStatus]int, error) {
+func (f *fakeRepository) CountByStatus(_ context.Context, _ comment.Query) (map[comment.Status]int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.countErr != nil {
 		return nil, f.countErr
 	}
-	counts := make(map[comment.CommentStatus]int, 4)
+	counts := make(map[comment.Status]int, 4)
 	for _, commentID := range f.order {
 		c := f.stored[commentID]
 		counts[c.Status]++
@@ -120,7 +120,7 @@ func (f *fakeRepository) CountSince(_ context.Context, since time.Time) (int, er
 	return total, nil
 }
 
-func (f *fakeRepository) UpdateStatusMany(_ context.Context, commentIDs []string, status comment.CommentStatus, at time.Time) (int, error) {
+func (f *fakeRepository) UpdateStatusMany(_ context.Context, commentIDs []string, status comment.Status, at time.Time) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.updateErr != nil {
@@ -181,7 +181,7 @@ func (f *fakeRepository) deleteSubtree(id string) {
 	}
 }
 
-func (f *fakeRepository) UpdateStatus(_ context.Context, commentID string, status comment.CommentStatus, at time.Time) (*comment.Comment, error) {
+func (f *fakeRepository) UpdateStatus(_ context.Context, commentID string, status comment.Status, at time.Time) (*comment.Comment, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.updateErr != nil {
@@ -249,7 +249,7 @@ func newService(t *testing.T, repo comment.Repository, opts ...comment.Option) *
 func validInput() comment.CreateInput {
 	return comment.CreateInput{
 		PostSlug: "  hello-astro  ",
-		Author: comment.CommentAuthor{
+		Author: comment.Author{
 			Name:    "  Ada Lovelace ",
 			Email:   " ada@example.com ",
 			Website: " https://example.com ",
@@ -339,7 +339,7 @@ func TestServiceCreateUsesModerator(t *testing.T) {
 // autoApprover stands in for a spam filter that approves everything.
 type autoApprover struct{}
 
-func (autoApprover) Review(context.Context, *comment.Comment, comment.RequestMeta) (comment.CommentStatus, error) {
+func (autoApprover) Review(context.Context, *comment.Comment, comment.RequestMeta) (comment.Status, error) {
 	return comment.StatusApproved, nil
 }
 
@@ -592,11 +592,11 @@ func (r *capturingRepository) CountByPost(_ context.Context, q comment.CountQuer
 	return nil, nil
 }
 
-func (r *capturingRepository) CountByStatus(context.Context, comment.Query) (map[comment.CommentStatus]int, error) {
+func (r *capturingRepository) CountByStatus(context.Context, comment.Query) (map[comment.Status]int, error) {
 	return nil, nil
 }
 
-func (r *capturingRepository) UpdateStatusMany(context.Context, []string, comment.CommentStatus, time.Time) (int, error) {
+func (r *capturingRepository) UpdateStatusMany(context.Context, []string, comment.Status, time.Time) (int, error) {
 	return 0, nil
 }
 
@@ -604,7 +604,7 @@ func (r *capturingRepository) DeleteMany(context.Context, []string) (int, error)
 
 func (r *capturingRepository) CountSince(context.Context, time.Time) (int, error) { return 0, nil }
 
-func (r *capturingRepository) UpdateStatus(context.Context, string, comment.CommentStatus, time.Time) (*comment.Comment, error) {
+func (r *capturingRepository) UpdateStatus(context.Context, string, comment.Status, time.Time) (*comment.Comment, error) {
 	return nil, apperr.ErrNotFound
 }
 
@@ -618,7 +618,7 @@ func TestSetStatus(t *testing.T) {
 
 	created, err := svc.Create(context.Background(), comment.CreateInput{
 		PostSlug: "hello",
-		Author:   comment.CommentAuthor{Name: "Ada"},
+		Author:   comment.Author{Name: "Ada"},
 		Body:     "hi",
 	})
 	if err != nil {
@@ -661,7 +661,7 @@ func TestSetStatusValidation(t *testing.T) {
 	tests := []struct {
 		name      string
 		commentID string
-		status    comment.CommentStatus
+		status    comment.Status
 		wantField string
 	}{
 		{name: "blank id", commentID: "   ", status: comment.StatusApproved, wantField: "id"},
@@ -711,7 +711,7 @@ func TestDelete(t *testing.T) {
 
 	created, err := svc.Create(context.Background(), comment.CreateInput{
 		PostSlug: "hello",
-		Author:   comment.CommentAuthor{Name: "Ada"},
+		Author:   comment.Author{Name: "Ada"},
 		Body:     "spam",
 	})
 	if err != nil {
@@ -769,7 +769,7 @@ func TestServiceCountByPost(t *testing.T) {
 		t.Helper()
 		c, err := svc.Create(ctx, comment.CreateInput{
 			PostSlug: slug,
-			Author:   comment.CommentAuthor{Name: "Ada", Email: "ada@example.com"},
+			Author:   comment.Author{Name: "Ada", Email: "ada@example.com"},
 			Body:     body,
 		})
 		if err != nil {
@@ -1100,7 +1100,7 @@ func TestServiceBulkRejectsEmptyAndOversizedSelections(t *testing.T) {
 	if _, err := svc.SetStatusMany(ctx, []string{"  ", ""}, comment.StatusApproved); err == nil {
 		t.Error("SetStatusMany() accepted an empty selection")
 	}
-	if _, err := svc.SetStatusMany(ctx, []string{"a"}, comment.CommentStatus("nope")); err == nil {
+	if _, err := svc.SetStatusMany(ctx, []string{"a"}, comment.Status("nope")); err == nil {
 		t.Error("SetStatusMany() accepted an unknown status")
 	}
 	if _, err := svc.DeleteMany(ctx, nil); err == nil {

@@ -25,7 +25,7 @@ var _ admin.ModerationQueue = moderationQueue{}
 // List returns one page of comments in the requested moderation state.
 func (q moderationQueue) List(ctx context.Context, query admin.ModerationQuery) (admin.ModerationPage, error) {
 	listQuery := comment.Query{
-		Status:  comment.CommentStatus(query.Status),
+		Status:  comment.Status(query.Status),
 		Keyword: query.Keyword,
 		Limit:   query.Limit,
 	}
@@ -76,7 +76,7 @@ func (q moderationQueue) CountSince(ctx context.Context, since time.Time) (int, 
 
 // SetStatus stores a new moderation state.
 func (q moderationQueue) SetStatus(ctx context.Context, commentID, status string) (admin.ModerationComment, error) {
-	updated, err := q.svc.SetStatus(ctx, commentID, comment.CommentStatus(status))
+	updated, err := q.svc.SetStatus(ctx, commentID, comment.Status(status))
 	if err != nil {
 		return admin.ModerationComment{}, fmt.Errorf("moderate comment %q: %w", commentID, err)
 	}
@@ -85,7 +85,7 @@ func (q moderationQueue) SetStatus(ctx context.Context, commentID, status string
 
 // BulkSetStatus applies one moderation state to a selection.
 func (q moderationQueue) BulkSetStatus(ctx context.Context, commentIDs []string, status string) (int, error) {
-	affected, err := q.svc.SetStatusMany(ctx, commentIDs, comment.CommentStatus(status))
+	affected, err := q.svc.SetStatusMany(ctx, commentIDs, comment.Status(status))
 	if err != nil {
 		return 0, fmt.Errorf("moderate %d comments: %w", len(commentIDs), err)
 	}

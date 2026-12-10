@@ -33,7 +33,7 @@ type Repository interface {
 	// The console shows these next to the status tabs so an operator can see
 	// whether the queue is empty because everything is handled or because the
 	// filter is hiding it.
-	CountByStatus(ctx context.Context, q Query) (map[CommentStatus]int, error)
+	CountByStatus(ctx context.Context, q Query) (map[Status]int, error)
 	// CountSince returns how many comments were created at or after since, in
 	// any state. It answers the dashboard's "how much arrived today", which no
 	// listing can without paging through the day.
@@ -41,12 +41,12 @@ type Repository interface {
 	// UpdateStatus stores a new moderation state and the time it changed,
 	// returning the comment as stored. It returns an error wrapping
 	// apperr.ErrNotFound when the comment does not exist.
-	UpdateStatus(ctx context.Context, commentID string, status CommentStatus, at time.Time) (*Comment, error)
+	UpdateStatus(ctx context.Context, commentID string, status Status, at time.Time) (*Comment, error)
 	// UpdateStatusMany applies one status to several comments and reports how
 	// many rows changed. IDs that no longer exist are skipped rather than
 	// failing the batch: an operator working through a queue may well be
 	// looking at a page that is a minute old.
-	UpdateStatusMany(ctx context.Context, commentIDs []string, status CommentStatus, at time.Time) (int, error)
+	UpdateStatusMany(ctx context.Context, commentIDs []string, status Status, at time.Time) (int, error)
 	// DeleteMany removes several comments, each with its replies. The count is
 	// the number of named comments that existed.
 	DeleteMany(ctx context.Context, commentIDs []string) (int, error)
@@ -67,7 +67,7 @@ type Repository interface {
 // this service deliberately does not store it: an IP that never reaches the
 // database cannot leak from it.
 type Moderator interface {
-	Review(ctx context.Context, c *Comment, meta RequestMeta) (CommentStatus, error)
+	Review(ctx context.Context, c *Comment, meta RequestMeta) (Status, error)
 }
 
 // RequestMeta is what the transport knows about a request and the domain does

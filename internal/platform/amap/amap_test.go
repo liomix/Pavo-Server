@@ -81,7 +81,7 @@ func TestLocateIPReadsEmptyArraysAsEmptyStrings(t *testing.T) {
 
 	// AMap writes "nothing" as an empty array, not as "". A plain string field
 	// would fail to decode and turn "unknown city" into an error.
-	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+	client := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"status":"1","info":"OK","province":"广东省","city":[],"adcode":[],"rectangle":[]}`)
 	}, "")
 
@@ -103,7 +103,7 @@ func TestLocateIPReadsEmptyArraysAsEmptyStrings(t *testing.T) {
 func TestLocateIPDerivesCentreFromRectangle(t *testing.T) {
 	t.Parallel()
 
-	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+	client := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"status":"1","info":"OK","province":"北京市","city":"北京市","rectangle":"116.0,39.0;118.0,41.0"}`)
 	}, "")
 
@@ -123,7 +123,7 @@ func TestLocateIPDerivesCentreFromRectangle(t *testing.T) {
 func TestLocateIPReportsProviderErrors(t *testing.T) {
 	t.Parallel()
 
-	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+	client := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"status":"0","info":"INVALID_USER_SCODE","infocode":"10008"}`)
 	}, "testsecret")
 

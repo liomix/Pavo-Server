@@ -46,7 +46,7 @@ func newIdempotentRouter(t *testing.T) (http.Handler, *comment.PostgresRepositor
 	return router, repo, store
 }
 
-func doWithKey(t *testing.T, handler http.Handler, method, target, body, key string) *httptest.ResponseRecorder {
+func performRequestWithKey(t *testing.T, handler http.Handler, method, target, body, key string) *httptest.ResponseRecorder {
 	t.Helper()
 
 	req := httptest.NewRequest(method, target, strings.NewReader(body))
@@ -77,7 +77,7 @@ func TestIdempotentCreateReplaysInsteadOfDuplicating(t *testing.T) {
 	const key = "3f8b92a1-6c44-4b0e-9f61-idem-0001"
 	body := createBody("Ada", "hello twice")
 
-	first := doWithKey(t, router, http.MethodPost, "/api/v1/posts/idempotent/comments", body, key)
+	first := performRequestWithKey(t, router, http.MethodPost, "/api/v1/posts/idempotent/comments", body, key)
 	if first.Code != http.StatusCreated {
 		t.Fatalf("first status = %d, want %d (body: %s)", first.Code, http.StatusCreated, first.Body.String())
 	}
@@ -90,7 +90,7 @@ func TestIdempotentCreateReplaysInsteadOfDuplicating(t *testing.T) {
 	}
 
 	// The retry sends the same key and the same bytes.
-	second := doWithKey(t, router, http.MethodPost, "/api/v1/posts/idempotent/comments", body, key)
+	second := performRequestWithKey(t, router, http.MethodPost, "/api/v1/posts/idempotent/comments", body, key)
 	if second.Code != http.StatusCreated {
 		t.Fatalf("replay status = %d, want %d (body: %s)", second.Code, http.StatusCreated, second.Body.String())
 	}
@@ -119,14 +119,14 @@ func TestIdempotentCreateRejectsSameKeyWithDifferentBody(t *testing.T) {
 	router, _, _ := newIdempotentRouter(t)
 
 	const key = "3f8b92a1-6c44-4b0e-9f61-idem-0002"
-	if rec := doWithKey(t, router, http.MethodPost, "/api/v1/posts/idempotent/comments",
+	if rec := performRequestWithKey(t, router, http.MethodPost, "/api/v1/posts/idempotent/comments",
 		createBody("Ada", "first version"), key); rec.Code != http.StatusCreated {
 		t.Fatalf("first status = %d, want %d (body: %s)", rec.Code, http.StatusCreated, rec.Body.String())
 	}
 
 	// Replaying the old answer would hide a client bug, so the mismatch is
 	// reported instead.
-	rec := doWithKey(t, router, http.MethodPost, "/api/v1/posts/idempotent/comments",
+	rec := performRequestWithKey(t, router, http.MethodPost, "/api/v1/posts/idempotent/comments",
 		createBody("Ada", "second version"), key)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusConflict, rec.Body.String())
@@ -152,7 +152,7 @@ func TestIdempotentCreateReportsAKeyStillInFlight(t *testing.T) {
 		t.Fatalf("Claim() outcome = %v, want Claimed", claim.Outcome)
 	}
 
-	rec := doWithKey(t, router, http.MethodPost, "/api/v1/posts/idempotent/comments", body, key)
+	rec := performRequestWithKey(t, router, http.MethodPost, "/api/v1/posts/idempotent/comments", body, key)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusConflict, rec.Body.String())
 	}
@@ -168,7 +168,7 @@ func TestIdempotentCreateReportsAKeyStillInFlight(t *testing.T) {
 func TestIdempotencyKeyIsValidated(t *testing.T) {
 	router, _, _ := newIdempotentRouter(t)
 
-	rec := doWithKey(t, router, http.MethodPost, "/api/v1/posts/hello/comments",
+	rec := performRequestWithKey(t, router, http.MethodPost, "/api/v1/posts/hello/comments",
 		createBody("Ada", "hi"), "short")
 
 	if rec.Code != http.StatusUnprocessableEntity {
@@ -185,7 +185,7 @@ func TestIdempotencyKeyIsValidated(t *testing.T) {
 func TestCreateWithoutAKeyStillWorks(t *testing.T) {
 	router, _, _ := newIdempotentRouter(t)
 
-	rec := do(t, router, http.MethodPost, "/api/v1/posts/nokey/comments", createBody("Ada", "hi"))
+	rec := performRequest(t, router, http.MethodPost, "/api/v1/posts/nokey/comments", createBody("Ada", "hi"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusCreated, rec.Body.String())
 	}

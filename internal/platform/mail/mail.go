@@ -109,14 +109,15 @@ func (s *SMTPSender) Send(ctx context.Context, m Message) error {
 		err  error
 	)
 	if s.implicitTLS() {
-		conn, err = tls.DialWithDialer(dialer, "tcp", addr, s.tlsConfig())
+		tlsDialer := &tls.Dialer{NetDialer: dialer, Config: s.tlsConfig()}
+		conn, err = tlsDialer.DialContext(ctx, "tcp", addr)
 	} else {
 		conn, err = dialer.DialContext(ctx, "tcp", addr)
 	}
 	if err != nil {
 		return fmt.Errorf("mail: dial %s: %w", addr, err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	// A deadline rather than a context: net/smtp does not take one, and a
 	// server that stops answering mid-DATA would otherwise hold the worker
@@ -133,7 +134,7 @@ func (s *SMTPSender) Send(ctx context.Context, m Message) error {
 	if err != nil {
 		return fmt.Errorf("mail: greet %s: %w", s.cfg.Host, err)
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	if !s.implicitTLS() && s.mode() != "none" {
 		if ok, _ := client.Extension("STARTTLS"); ok {
@@ -161,7 +162,7 @@ func (s *SMTPSender) Send(ctx context.Context, m Message) error {
 	if err := client.Rcpt(m.To); err != nil {
 		return fmt.Errorf("mail: RCPT TO: %w", err)
 	}
-	body, err := render(m, s.cfg)
+	body, err := renderMessage(m, s.cfg)
 	if err != nil {
 		return err
 	}
@@ -241,11 +242,11 @@ func NewQueue(sender Sender, size int, logger *slog.Logger) *Queue {
 		done:   make(chan struct{}),
 	}
 	q.wg.Add(1)
-	go q.work()
+	go q.deliverLoop()
 	return q
 }
 
-func (q *Queue) work() {
+func (q *Queue) deliverLoop() {
 	defer q.wg.Done()
 	for m := range q.jobs {
 		if err := q.sender.Send(context.Background(), m); err != nil {
@@ -309,7 +310,7 @@ func (q *Queue) Close(ctx context.Context) error {
 
 // render builds the RFC 5322 message: headers plus a multipart body when both
 // versions exist.
-func render(m Message, cfg SMTPConfig) ([]byte, error) {
+func renderMessage(m Message, cfg SMTPConfig) ([]byte, error) {
 	var buf strings.Builder
 
 	from := cfg.From

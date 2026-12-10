@@ -43,7 +43,7 @@ func newTestRouter(t *testing.T) (http.Handler, *testEnv) {
 }
 
 // do issues a request, optionally with a bearer token.
-func do(t *testing.T, handler http.Handler, method, target, body, token string) *httptest.ResponseRecorder {
+func performRequest(t *testing.T, handler http.Handler, method, target, body, token string) *httptest.ResponseRecorder {
 	t.Helper()
 
 	var reader io.Reader
@@ -93,7 +93,7 @@ func login(t *testing.T, handler http.Handler, username, password string) loginR
 	if err != nil {
 		t.Fatalf("encode login request: %v", err)
 	}
-	rec := do(t, handler, http.MethodPost, "/api/v1/admin/auth/login", string(body), "")
+	rec := performRequest(t, handler, http.MethodPost, "/api/v1/admin/auth/login", string(body), "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("login status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
 	}
@@ -108,7 +108,7 @@ func TestLoginHTTP(t *testing.T) {
 	t.Parallel()
 	router, _ := newTestRouter(t)
 
-	rec := do(t, router, http.MethodPost, "/api/v1/admin/auth/login",
+	rec := performRequest(t, router, http.MethodPost, "/api/v1/admin/auth/login",
 		`{"username":"owner","password":"`+testPassword+`"}`, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
@@ -142,7 +142,7 @@ func TestLoginHTTPRejectsBadInput(t *testing.T) {
 	router, _ := newTestRouter(t)
 
 	t.Run("wrong password", func(t *testing.T) {
-		rec := do(t, router, http.MethodPost, "/api/v1/admin/auth/login",
+		rec := performRequest(t, router, http.MethodPost, "/api/v1/admin/auth/login",
 			`{"username":"owner","password":"correct-horse-batterY"}`, "")
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("status = %d, want 401", rec.Code)
@@ -156,7 +156,7 @@ func TestLoginHTTPRejectsBadInput(t *testing.T) {
 	})
 
 	t.Run("malformed body", func(t *testing.T) {
-		rec := do(t, router, http.MethodPost, "/api/v1/admin/auth/login", `{"username":`, "")
+		rec := performRequest(t, router, http.MethodPost, "/api/v1/admin/auth/login", `{"username":`, "")
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("status = %d, want 400 (body: %s)", rec.Code, rec.Body.String())
 		}
@@ -185,7 +185,7 @@ func TestAdminRoutesRequireSession(t *testing.T) {
 	for _, entry := range paths {
 		method, path, _ := strings.Cut(entry, " ")
 		t.Run(entry, func(t *testing.T) {
-			rec := do(t, router, method, path, "", "")
+			rec := performRequest(t, router, method, path, "", "")
 			if rec.Code != http.StatusUnauthorized {
 				t.Fatalf("status = %d, want 401", rec.Code)
 			}
@@ -196,7 +196,7 @@ func TestAdminRoutesRequireSession(t *testing.T) {
 	}
 
 	t.Run("garbage token", func(t *testing.T) {
-		rec := do(t, router, http.MethodGet, "/api/v1/admin/accounts", "", "adm_not-a-real-token")
+		rec := performRequest(t, router, http.MethodGet, "/api/v1/admin/accounts", "", "adm_not-a-real-token")
 		if rec.Code != http.StatusUnauthorized {
 			t.Errorf("status = %d, want 401", rec.Code)
 		}
@@ -208,7 +208,7 @@ func TestCurrentSessionHTTP(t *testing.T) {
 	router, _ := newTestRouter(t)
 	signedIn := login(t, router, "owner", testPassword)
 
-	rec := do(t, router, http.MethodGet, "/api/v1/admin/auth/session", "", signedIn.Token)
+	rec := performRequest(t, router, http.MethodGet, "/api/v1/admin/auth/session", "", signedIn.Token)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
 	}
@@ -232,11 +232,11 @@ func TestLogoutHTTP(t *testing.T) {
 	router, _ := newTestRouter(t)
 	signedIn := login(t, router, "owner", testPassword)
 
-	rec := do(t, router, http.MethodPost, "/api/v1/admin/auth/logout", "", signedIn.Token)
+	rec := performRequest(t, router, http.MethodPost, "/api/v1/admin/auth/logout", "", signedIn.Token)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want 204 (body: %s)", rec.Code, rec.Body.String())
 	}
-	rec = do(t, router, http.MethodGet, "/api/v1/admin/auth/session", "", signedIn.Token)
+	rec = performRequest(t, router, http.MethodGet, "/api/v1/admin/auth/session", "", signedIn.Token)
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("session status after logout = %d, want 401", rec.Code)
 	}
@@ -247,7 +247,7 @@ func TestCreateAccountHTTP(t *testing.T) {
 	router, _ := newTestRouter(t)
 	signedIn := login(t, router, "owner", testPassword)
 
-	rec := do(t, router, http.MethodPost, "/api/v1/admin/accounts",
+	rec := performRequest(t, router, http.MethodPost, "/api/v1/admin/accounts",
 		`{"username":"ada","displayName":"Ada Lovelace","password":"`+testPassword+`"}`, signedIn.Token)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201 (body: %s)", rec.Code, rec.Body.String())
@@ -264,7 +264,7 @@ func TestCreateAccountHTTP(t *testing.T) {
 	}
 
 	t.Run("duplicate", func(t *testing.T) {
-		rec := do(t, router, http.MethodPost, "/api/v1/admin/accounts",
+		rec := performRequest(t, router, http.MethodPost, "/api/v1/admin/accounts",
 			`{"username":"ada","password":"`+testPassword+`"}`, signedIn.Token)
 		if rec.Code != http.StatusConflict {
 			t.Fatalf("status = %d, want 409 (body: %s)", rec.Code, rec.Body.String())
@@ -276,7 +276,7 @@ func TestCreateAccountHTTP(t *testing.T) {
 	})
 
 	t.Run("invalid fields are reported together", func(t *testing.T) {
-		rec := do(t, router, http.MethodPost, "/api/v1/admin/accounts",
+		rec := performRequest(t, router, http.MethodPost, "/api/v1/admin/accounts",
 			`{"username":"A","password":"short"}`, signedIn.Token)
 		if rec.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("status = %d, want 422 (body: %s)", rec.Code, rec.Body.String())
@@ -296,19 +296,19 @@ func TestAccountReadAndUpdateHTTP(t *testing.T) {
 	router, _ := newTestRouter(t)
 	signedIn := login(t, router, "owner", testPassword)
 
-	rec := do(t, router, http.MethodPost, "/api/v1/admin/accounts",
+	rec := performRequest(t, router, http.MethodPost, "/api/v1/admin/accounts",
 		`{"username":"ada","password":"`+testPassword+`"}`, signedIn.Token)
 	var created accountPayload
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatalf("decode create response: %v", err)
 	}
 
-	rec = do(t, router, http.MethodGet, "/api/v1/admin/accounts/"+created.ID, "", signedIn.Token)
+	rec = performRequest(t, router, http.MethodGet, "/api/v1/admin/accounts/"+created.ID, "", signedIn.Token)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
 	}
 
-	rec = do(t, router, http.MethodPatch, "/api/v1/admin/accounts/"+created.ID,
+	rec = performRequest(t, router, http.MethodPatch, "/api/v1/admin/accounts/"+created.ID,
 		`{"displayName":"Ada L."}`, signedIn.Token)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("patch status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
@@ -322,7 +322,7 @@ func TestAccountReadAndUpdateHTTP(t *testing.T) {
 	}
 
 	t.Run("disabling oneself is a conflict", func(t *testing.T) {
-		rec := do(t, router, http.MethodPatch, "/api/v1/admin/accounts/"+signedIn.Account.ID,
+		rec := performRequest(t, router, http.MethodPatch, "/api/v1/admin/accounts/"+signedIn.Account.ID,
 			`{"status":"disabled"}`, signedIn.Token)
 		if rec.Code != http.StatusConflict {
 			t.Fatalf("status = %d, want 409 (body: %s)", rec.Code, rec.Body.String())
@@ -330,14 +330,14 @@ func TestAccountReadAndUpdateHTTP(t *testing.T) {
 	})
 
 	t.Run("unknown account", func(t *testing.T) {
-		rec := do(t, router, http.MethodGet, "/api/v1/admin/accounts/does-not-exist", "", signedIn.Token)
+		rec := performRequest(t, router, http.MethodGet, "/api/v1/admin/accounts/does-not-exist", "", signedIn.Token)
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("status = %d, want 404", rec.Code)
 		}
 	})
 
 	t.Run("empty patch", func(t *testing.T) {
-		rec := do(t, router, http.MethodPatch, "/api/v1/admin/accounts/"+created.ID, `{}`, signedIn.Token)
+		rec := performRequest(t, router, http.MethodPatch, "/api/v1/admin/accounts/"+created.ID, `{}`, signedIn.Token)
 		if rec.Code != http.StatusUnprocessableEntity {
 			t.Errorf("status = %d, want 422", rec.Code)
 		}
@@ -349,25 +349,25 @@ func TestDeleteAccountHTTP(t *testing.T) {
 	router, _ := newTestRouter(t)
 	signedIn := login(t, router, "owner", testPassword)
 
-	rec := do(t, router, http.MethodPost, "/api/v1/admin/accounts",
+	rec := performRequest(t, router, http.MethodPost, "/api/v1/admin/accounts",
 		`{"username":"ada","password":"`+testPassword+`"}`, signedIn.Token)
 	var created accountPayload
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatalf("decode create response: %v", err)
 	}
 
-	rec = do(t, router, http.MethodDelete, "/api/v1/admin/accounts/"+created.ID, "", signedIn.Token)
+	rec = performRequest(t, router, http.MethodDelete, "/api/v1/admin/accounts/"+created.ID, "", signedIn.Token)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("delete status = %d, want 204 (body: %s)", rec.Code, rec.Body.String())
 	}
-	rec = do(t, router, http.MethodGet, "/api/v1/admin/accounts/"+created.ID, "", signedIn.Token)
+	rec = performRequest(t, router, http.MethodGet, "/api/v1/admin/accounts/"+created.ID, "", signedIn.Token)
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("get after delete = %d, want 404", rec.Code)
 	}
 
 	// Deleting the account making the request would leave the console with
 	// nobody signed in and no way back except a restart.
-	rec = do(t, router, http.MethodDelete, "/api/v1/admin/accounts/"+signedIn.Account.ID, "", signedIn.Token)
+	rec = performRequest(t, router, http.MethodDelete, "/api/v1/admin/accounts/"+signedIn.Account.ID, "", signedIn.Token)
 	if rec.Code != http.StatusConflict {
 		t.Errorf("delete self status = %d, want 409", rec.Code)
 	}
@@ -379,7 +379,7 @@ func TestListAccountsHTTP(t *testing.T) {
 	signedIn := login(t, router, "owner", testPassword)
 
 	for _, name := range []string{"ada", "grace"} {
-		rec := do(t, router, http.MethodPost, "/api/v1/admin/accounts",
+		rec := performRequest(t, router, http.MethodPost, "/api/v1/admin/accounts",
 			`{"username":"`+name+`","password":"`+testPassword+`"}`, signedIn.Token)
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("create %s status = %d (body: %s)", name, rec.Code, rec.Body.String())
@@ -387,7 +387,7 @@ func TestListAccountsHTTP(t *testing.T) {
 		env.clock.Advance(time.Second)
 	}
 
-	rec := do(t, router, http.MethodGet, "/api/v1/admin/accounts?limit=2", "", signedIn.Token)
+	rec := performRequest(t, router, http.MethodGet, "/api/v1/admin/accounts?limit=2", "", signedIn.Token)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
 	}
@@ -399,7 +399,7 @@ func TestListAccountsHTTP(t *testing.T) {
 		t.Fatalf("page = %d items, next = %v; want 2 and a cursor", len(page.Items), page.NextCursor)
 	}
 
-	rec = do(t, router, http.MethodGet, "/api/v1/admin/accounts?limit=2&cursor="+*page.NextCursor, "", signedIn.Token)
+	rec = performRequest(t, router, http.MethodGet, "/api/v1/admin/accounts?limit=2&cursor="+*page.NextCursor, "", signedIn.Token)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("page 2 status = %d (body: %s)", rec.Code, rec.Body.String())
 	}
@@ -418,7 +418,7 @@ func TestSessionsHTTP(t *testing.T) {
 	first := login(t, router, "owner", testPassword)
 	login(t, router, "owner", testPassword)
 
-	rec := do(t, router, http.MethodGet, "/api/v1/admin/accounts/"+first.Account.ID+"/sessions", "", first.Token)
+	rec := performRequest(t, router, http.MethodGet, "/api/v1/admin/accounts/"+first.Account.ID+"/sessions", "", first.Token)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
 	}
@@ -446,12 +446,12 @@ func TestSessionsHTTP(t *testing.T) {
 			other = s.ID
 		}
 	}
-	rec = do(t, router, http.MethodDelete,
+	rec = performRequest(t, router, http.MethodDelete,
 		"/api/v1/admin/accounts/"+first.Account.ID+"/sessions/"+other, "", first.Token)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("revoke status = %d, want 204 (body: %s)", rec.Code, rec.Body.String())
 	}
-	rec = do(t, router, http.MethodDelete,
+	rec = performRequest(t, router, http.MethodDelete,
 		"/api/v1/admin/accounts/"+first.Account.ID+"/sessions/"+other, "", first.Token)
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("second revoke status = %d, want 404", rec.Code)
@@ -463,7 +463,7 @@ func TestChangePasswordHTTP(t *testing.T) {
 	router, _ := newTestRouter(t)
 	signedIn := login(t, router, "owner", testPassword)
 
-	rec := do(t, router, http.MethodPost, "/api/v1/admin/accounts/"+signedIn.Account.ID+"/password",
+	rec := performRequest(t, router, http.MethodPost, "/api/v1/admin/accounts/"+signedIn.Account.ID+"/password",
 		`{"currentPassword":"wrong","newPassword":"another-long-password"}`, signedIn.Token)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("wrong current status = %d, want 422 (body: %s)", rec.Code, rec.Body.String())
@@ -473,7 +473,7 @@ func TestChangePasswordHTTP(t *testing.T) {
 		t.Errorf("errors = %+v, want one on currentPassword", body.Errors)
 	}
 
-	rec = do(t, router, http.MethodPost, "/api/v1/admin/accounts/"+signedIn.Account.ID+"/password",
+	rec = performRequest(t, router, http.MethodPost, "/api/v1/admin/accounts/"+signedIn.Account.ID+"/password",
 		`{"currentPassword":"`+testPassword+`","newPassword":"another-long-password"}`, signedIn.Token)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want 204 (body: %s)", rec.Code, rec.Body.String())
@@ -481,7 +481,7 @@ func TestChangePasswordHTTP(t *testing.T) {
 
 	// The change revoked the session that made it, so the next request fails
 	// and the client knows to sign in again.
-	rec = do(t, router, http.MethodGet, "/api/v1/admin/auth/session", "", signedIn.Token)
+	rec = performRequest(t, router, http.MethodGet, "/api/v1/admin/auth/session", "", signedIn.Token)
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("session status after password change = %d, want 401", rec.Code)
 	}
@@ -493,7 +493,7 @@ func TestAuditLogsHTTP(t *testing.T) {
 	router, _ := newTestRouter(t)
 	signedIn := login(t, router, "owner", testPassword)
 
-	rec := do(t, router, http.MethodGet, "/api/v1/admin/audit-logs?limit=1", "", signedIn.Token)
+	rec := performRequest(t, router, http.MethodGet, "/api/v1/admin/audit-logs?limit=1", "", signedIn.Token)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
 	}
@@ -514,7 +514,7 @@ func TestAuditLogsHTTP(t *testing.T) {
 		t.Error("nextCursor is null with more than one event in the trail")
 	}
 
-	rec = do(t, router, http.MethodGet, "/api/v1/admin/audit-logs?action=account.bootstrap", "", signedIn.Token)
+	rec = performRequest(t, router, http.MethodGet, "/api/v1/admin/audit-logs?action=account.bootstrap", "", signedIn.Token)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("filtered status = %d (body: %s)", rec.Code, rec.Body.String())
 	}
@@ -531,7 +531,7 @@ func TestMethodNotAllowedHTTP(t *testing.T) {
 	t.Parallel()
 	router, _ := newTestRouter(t)
 
-	rec := do(t, router, http.MethodPut, "/api/v1/admin/accounts", `{}`, "")
+	rec := performRequest(t, router, http.MethodPut, "/api/v1/admin/accounts", `{}`, "")
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("status = %d, want 405", rec.Code)
 	}

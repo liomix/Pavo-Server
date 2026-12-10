@@ -208,7 +208,7 @@ func (s *Store) List(ctx context.Context, q Query) ([]*Entry, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("list audit log: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	entries := make([]*Entry, 0, limit+1)
 	for rows.Next() {

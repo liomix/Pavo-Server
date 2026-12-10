@@ -28,7 +28,7 @@ var errEntropy = errors.New("comment: read random bytes")
 func newDeleteToken() (string, error) {
 	buf := make([]byte, deleteTokenBytes)
 	if _, err := rand.Read(buf); err != nil {
-		return "", fmt.Errorf("%w: %v", errEntropy, err)
+		return "", fmt.Errorf("%w: %w", errEntropy, err)
 	}
 	// RawURL avoids '=' padding: the token travels in an Authorization header
 	// and in localStorage, where the shorter form is easier to handle.

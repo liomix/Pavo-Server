@@ -1,5 +1,5 @@
 # Air —— 改完 .go 自动重编译、重启服务
-# 用法：air（或 make run）。第一次用先 make install-tools 装 air。
+# 用法：mise run run（air 由 mise.toml 声明，mise install 会装上）。
 #
 # 为什么不用 `air init` 生成的默认配置：那个只盯 .go，而这个服务把
 # webui_assets / webui_templates / migrations 全部 go:embed 进二进制 ——

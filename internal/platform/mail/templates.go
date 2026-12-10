@@ -19,7 +19,7 @@ type CommentNotice struct {
 	SiteURL  string
 	// ConsoleURL is where an operator reviews the comment. Empty disables the
 	// link, which is the right answer for a deployment without the console.
-	ConsoleURL string
+	ConsoleURL  string
 	PostSlug    string
 	AuthorName  string
 	AuthorEmail string

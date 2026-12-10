@@ -16,7 +16,7 @@ type nextRecorder struct {
 }
 
 func (n *nextRecorder) handler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		n.calls++
 		if n.status != 0 {
 			w.WriteHeader(n.status)

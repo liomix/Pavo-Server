@@ -90,7 +90,7 @@ func (r *PostgresRepository) Tally(ctx context.Context, q Query) ([]Tally, error
 	if err != nil {
 		return nil, fmt.Errorf("read like tallies: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	tallies := make([]Tally, 0, len(q.PostSlugs))
 	for rows.Next() {

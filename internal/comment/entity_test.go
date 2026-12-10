@@ -14,7 +14,7 @@ func validComment() *comment.Comment {
 	return &comment.Comment{
 		ID:       "comment-1",
 		PostSlug: "hello-astro",
-		Author: comment.CommentAuthor{
+		Author: comment.Author{
 			Name:    "Ada Lovelace",
 			Email:   "ada@example.com",
 			Website: "https://example.com",
@@ -195,10 +195,10 @@ func TestQueryValidate(t *testing.T) {
 	}
 }
 
-func TestCommentStatusValid(t *testing.T) {
+func TestStatusValid(t *testing.T) {
 	t.Parallel()
 
-	valid := []comment.CommentStatus{
+	valid := []comment.Status{
 		comment.StatusPending,
 		comment.StatusApproved,
 		comment.StatusRejected,
@@ -209,7 +209,7 @@ func TestCommentStatusValid(t *testing.T) {
 			t.Errorf("%q.Valid() = false, want true", status)
 		}
 	}
-	if comment.CommentStatus("archived").Valid() {
+	if comment.Status("archived").Valid() {
 		t.Error(`"archived".Valid() = true, want false`)
 	}
 }
