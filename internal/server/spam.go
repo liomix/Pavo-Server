@@ -1,11 +1,11 @@
-package main
+package server
 
 import (
 	"context"
 	"log/slog"
 
 	"github.com/liomix/pavo-server/internal/comment"
-	"github.com/liomix/pavo-server/internal/platform/spam"
+	"github.com/liomix/pavo-server/internal/spam"
 )
 
 // spamModerator adapts an external spam filter to the comment module's review

@@ -84,7 +84,7 @@ curl -X PATCH http://localhost:8080/api/v1/comments/<id>/status \
 
 ## 目录结构
 
-默认按**领域模块**组织：一个模块自包含全部层次，跨模块的基础能力放在 `platform`。
+默认按**领域模块**组织：一个模块自包含全部层次；跨模块的基础能力放 `platform`，装配与应用生命周期放 `server`。
 
 ```
 .
@@ -92,7 +92,7 @@ curl -X PATCH http://localhost:8080/api/v1/comments/<id>/status \
 │   ├── migrations/             # 0001_admin.sql … 0022_mail_owner_key_default.sql（按编号执行）
 │   ├── pavo.sql                # 全部迁移应用后的 schema 基线（可直接 psql -f 建库）
 │   └── schema.go               # 内嵌 migrations 并暴露 Migrate
-├── cmd/server/                 # 唯一入口：装配依赖 + 启动/优雅停机
+├── cmd/server/                 # 唯一入口：解析参数，把控制权交给 internal/server
 ├── internal/
 │   ├── comment/                # 评论模块（一个 Go 包，自带全部分层）
 │   │   ├── entity.go           # 实体、值对象、不变量校验
@@ -122,6 +122,7 @@ curl -X PATCH http://localhost:8080/api/v1/comments/<id>/status \
 │   │   ├── webui_assets/css/   # app.css：自带的设计系统（令牌 + 组件）
 │   │   ├── webui_assets/js/    # app.js（toast/贪睡/确认）+ theme.js（明暗主题）
 │   │   └── payload.go              # 请求/响应形状（不含任何密码字段）
+│   ├── server/                 # 装配根：配置、存储、跨模块适配器、HTTP 服务与优雅停机
 │   └── platform/               # 跨模块横切能力，不含业务
 │       ├── apperr/             # 全项目共享的错误类别与 ValidationError
 │       ├── audit/              # 审计日志：Event / Recorder / Store
@@ -131,11 +132,11 @@ curl -X PATCH http://localhost:8080/api/v1/comments/<id>/status \
 │       ├── postgres/           # 连接池、Executor 接口、DSN 脱敏、迁移执行器、约束冲突判定
 │       │   └── postgrestest/   # 集成测试连开发库 + 事务回滚的助手（只被测试引用）
 │       ├── idempotency/        # 幂等键存储（表在 database/migrations）
-│       ├── mail/               # 通知邮件：SMTP 客户端、设置行（表 + 迁移）、异步队列
+│       ├── mail/               # 通知邮件：SMTP 客户端、设置行（表在 database/migrations）、异步队列
 │       └── id/                 # 加密随机标识符
 ├── api/openapi.yaml            # API 契约
-├── configs/.env.example        # 配置参考
-├── docs/go-rule.md             # Go 开发规范
+├── .env.example                # 全部环境变量与默认值（复制成 .env 即用）
+├── docs/                       # 项目结构与工作约定
 ├── mise.toml                   # 工具链（Go / air / golangci-lint）与任务
 └── .golangci.yml               # 静态检查配置
 ```
@@ -153,7 +154,7 @@ cmd ──┬──▶ comment ──┬──┐
 - 模块间：单向依赖，模块之间互不引用。跨模块只使用对方导出的类型与服务；`comment` 通过 `HTTPConfig.AdminAuthorizer` 接受 admin 会话，依赖的是 `platform/audit.Actor`，不是 admin 包。
 - `platform/*` 不依赖任何业务模块，否则会退化成上帝包。审计的写入端口和存储都在 `platform/audit`，admin 与 comment 各自通过它落一条记录。
 
-`cmd/server` 是唯一装配点：`postgres.Open` 建连接池 → `database.Migrate` 按编号应用 `database/migrations` → 注入仓储与服务 → 从环境变量引导第一个管理员。新增一张表只需要在 `database/migrations/` 下加一个文件（编号接在末尾），不用改装配代码，也不用另一个模块知道它。
+`internal/server` 是唯一装配点：`postgres.Open` 建连接池 → `database.Migrate` 按编号应用 `database/migrations` → 注入仓储与服务 → 从环境变量引导第一个管理员。新增一张表只需要在 `database/migrations/` 下加一个文件（编号接在末尾），不用改装配代码，也不用另一个模块知道它。
 
 ### 关于单包模块
 
@@ -300,7 +301,7 @@ cmd ──┬──▶ comment ──┬──┐
 
 ## 配置
 
-全部通过环境变量覆盖（见 `configs/.env.example`），启动时一次性校验并汇总所有错误。关键项：
+全部通过环境变量覆盖（见 `.env.example`），启动时一次性校验并汇总所有错误。关键项：
 
 | 变量 | 默认 | 说明 |
 |------|------|------|
@@ -325,7 +326,7 @@ cmd ──┬──▶ comment ──┬──┐
 | `SPAM_WINDOW` | `10m` | 频率类规则的统计窗口 |
 | `SPAM_FLOOD_COUNT` / `SPAM_FLOOD_WINDOW` | `10` / `30s` | **必杀闸门**：同一 IP 在这个窗口内到这么多条，直接判垃圾（100 分），不看其它证据 |
 | `SPAM_MAX_PER_EMAIL` | `3` | `SPAM_WINDOW` 内同一邮箱超过这个条数开始计分（软信号，不单独定案） |
-| `SPAM_LEXICON_FILE` | 空 | 外部词库路径。留空用编译进二进制的 `internal/platform/spam/anti-spam-1.txt`；指向外部文件时启动读一次，改完重启生效 |
+| `SPAM_LEXICON_FILE` | 空 | 外部词库路径。留空用编译进二进制的 `internal/spam/anti-spam-1.txt`；指向外部文件时启动读一次，改完重启生效 |
 | `MAIL_HOST` / `MAIL_PORT` / `MAIL_TLS` | 空 / `587` / `auto` | **只用于首次导入**：邮件设置存在 `mail_settings` 表里、由 `/admin/mail` 编辑；这组环境变量仅在表里还没有那一行时被写入一次。`MAIL_ENABLED` 已废弃（没有总开关了） |
 | `MAIL_USERNAME` / `MAIL_PASSWORD` | 空 | 同上，仅首次导入。明文连接下 `PlainAuth` 只对 localhost 生效 |
 | `MAIL_FROM` / `MAIL_FROM_NAME` | 空 / `SITE_NAME` | 同上，仅首次导入。发件人邮箱与显示名 |
@@ -354,18 +355,18 @@ cmd ──┬──▶ comment ──┬──┐
 
 ### 反垃圾
 
-`internal/platform/spam` 是一套**本地规则引擎**，没有第三方服务、没有密钥、没有网络请求：
+`internal/spam` 是一套**本地规则引擎**，没有第三方服务、没有密钥、没有网络请求：
 
 - **硬信号与软信号分开判**：`命中任一硬规则` 即判垃圾；否则要求 `软分 ≥ SPAM_THRESHOLD` **且** `不同类别的软证据 ≥ 2`。两个弱的同类信号（三条链接、两个关键词组）只算一次观察，加规则不会让误判率线性上升。
 - **硬规则**（单条即成立）：正文/昵称里出现微信号、Telegram、手机号；正文含 `<script>` / `javascript:` 之类可执行标记；昵称里带链接；窗口内出现一模一样的正文；**同一 IP 在 30 秒内到 10 条（100 分必杀）**——慢速灌水不走这条，交给软规则叠分。
 - **软信号叠加**：链接数量与可疑域名（短链、批量注册 TLD）、一次性邮箱、关键词表、字符重复度、西里尔字母混写、大写比例、UA 像脚本、正文超长。
 - **匹配前先规范化**：全角字母折成半角、去掉零宽字符与软连字符、空白压成一个、统一小写——`ｗｅｃｈａｔ`、`赌\u200b场`、`ca\u00adsino` 这类排版规避在进入规则前就被还原。
-- **词库是文本文件**：`internal/platform/spam/anti-spam-1.txt`（编进二进制做兜底），格式是 `[分组名 分值]` + 一行一个词，`#` 注释；分组分值决定命中一次加多少分。要换词库就把 `SPAM_LEXICON_FILE` 指向自己的文件，改完重启即可，不必重新编译。解析失败会在启动日志里警告并回落到内置词库。
+- **词库是文本文件**：`internal/spam/anti-spam-1.txt`（编进二进制做兜底），格式是 `[分组名 分值]` + 一行一个词，`#` 注释；分组分值决定命中一次加多少分。要换词库就把 `SPAM_LEXICON_FILE` 指向自己的文件，改完重启即可，不必重新编译。解析失败会在启动日志里警告并回落到内置词库。
 - **两个时间尺度**：IP 洪水看 30 秒（短、狠、只判「不是人在打字」），邮箱与重复正文看 10 分钟（长、软、可解释）。
 - **有状态但只在内存**：按 IP / 邮箱 / 正文指纹统计窗口内的次数，最多记 `MaxTracked` 个键；超了宁可清空历史，也不无限增长。进程重启丢窗口，代价只是可能漏掉一条重复。
 - **判定只能降级**：垃圾 → 存成 `spam`；其余 → 仍是 `pending`。让规则决定「发布」等于把站点交给一张词表。
 - 匹配到的规则会写进服务日志（`score` + `reasons`），评论人看不到，避免被反向利用。
-- `comment.Moderator` 仍是唯一接入点，`cmd/server/spam.go` 做适配；过滤器如果因为 ctx 取消没给出答案，评论保持 `pending`。
+- `comment.Moderator` 仍是唯一接入点，`internal/server/spam.go` 做适配；过滤器如果因为 ctx 取消没给出答案，评论保持 `pending`。
 
 ### 邮件通知
 
@@ -408,7 +409,7 @@ cmd ──┬──▶ comment ──┬──┐
 - 审计写入是尽力而为：写失败只记一条 warning，不让「审计表满了」把审核动作变成 500。
 - `admin_accounts.initial_password` 是唯一保存明文密码的地方，用途只有一个：开发环境的登录页展示初始凭据。账号自己改密会把它清空，管理员重置会写入新值；**只有开发环境会写它**（`WithPlaintextInitialPassword`），生产始终为 NULL。它是登记在案的安全取舍：在那段时间里，任何能打开登录页或读到库的人都能拿到这个密码。
 
-应用与迁移**应当是两个角色**：迁移要 DDL，应用只要 DML。`configs/roles.sql` 里有幂等的建角色与授权脚本（`psql -v app_password=… -f configs/roles.sql`），需要时执行。目前开发环境仍是 `postgres` 超级用户，属于登记在案的偏离（见下）。
+应用与迁移**应当是两个角色**：迁移要 DDL，应用只要 DML。`database/roles.sql` 里有幂等的建角色与授权脚本（`psql -v app_password=… -f database/roles.sql`），需要时执行。目前开发环境仍是 `postgres` 超级用户，属于登记在案的偏离（见下）。
 
 #### 有意保留的偏离
 
@@ -420,7 +421,7 @@ cmd ──┬──▶ comment ──┬──┐
 | 3.4 自然键做 `UNIQUE` 不做主键 | `site_visitors.visitor_id`、`post_views.slug` 当主键 | 这两张表的「身份」就是那个值，没有其他属性；主键就是「唯一 + 非空」的强化版 |
 | 2.2 id 用 `bigint` | `site_counters.id` 是 `smallint`，恒等于 1 | 单行哨兵，`CHECK (id = 1)` 已经钉死，宽度没有意义 |
 | 1.4 每张业务表都要 `created_at` | `site_visitors` 用 `first_seen` | 语义更准（它记的就是「第一次见到这个访客」），改名不会让任何查询更好读 |
-| 12.1 应用账号最小权限 | 开发环境用 `Pavo` 角色（非超级用户，库与 schema 的 owner） | 部署侧决策（生产用哪个角色、密码怎么管）；最小权限脚本已备好，见 `configs/roles.sql` |
+| 12.1 应用账号最小权限 | 开发环境用 `Pavo` 角色（非超级用户，库与 schema 的 owner） | 部署侧决策（生产用哪个角色、密码怎么管）；最小权限脚本已备好，见 `database/roles.sql` |
 
 ## 开发
 

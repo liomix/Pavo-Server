@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"github.com/liomix/pavo-server/internal/comment"
 	"github.com/liomix/pavo-server/internal/platform/config"
 	"github.com/liomix/pavo-server/internal/platform/mail"
-	"github.com/liomix/pavo-server/internal/platform/spam"
+	"github.com/liomix/pavo-server/internal/spam"
 )
 
 // notificationDrainTimeout is how long shutdown waits for queued emails. It is
