@@ -323,22 +323,6 @@ func run() error {
 			admin.RegisterRoutes(mux, logger, adminService, admin.HTTPConfig{
 				MaxBodyBytes: cfg.HTTP.MaxBodyBytes,
 			})
-			// The console is a separate transport: cookie-authenticated pages
-			// under /admin, next to the bearer-authenticated JSON API under
-			// /api/v1/admin.
-			admin.RegisterWebUI(mux, logger, adminService, admin.WebUIConfig{
-				Moderation:               moderationQueue{svc: commentService},
-				Auditor:                  auditStore,
-				SecureCookies:            cfg.Admin.CookieSecure,
-				ShowInitialCredentials:   cfg.Env == config.EnvDevelopment,
-				PreferredInitialUsername: developmentAdminUsername,
-				Mail: mailPanel{
-					store:    mailStore,
-					siteName: cfg.Mail.SiteName,
-					logger:   logger,
-					timeout:  20 * time.Second,
-				},
-			})
 		},
 	)
 

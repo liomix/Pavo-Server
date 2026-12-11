@@ -1,6 +1,6 @@
 # Pavo Server
 
-Pavo 博客的 Go 后端。当前实现**评论**、**站点访问计数**与**管理员控制台**三块能力：标准库 `net/http` 的 REST API，按领域模块组织（`internal/comment`、`internal/count`、`internal/admin` 各自自带实体、用例、仓储与传输），数据存 **PostgreSQL**，表结构与索引由模块自带的迁移在启动时应用，测试覆盖完整。
+Pavo 博客的 Go 后端。当前实现**评论**、**站点访问计数**与**管理员接口**三块能力：标准库 `net/http` 的 REST API，按领域模块组织（`internal/comment`、`internal/count`、`internal/admin` 各自自带实体、用例、仓储与传输），数据存 **PostgreSQL**，表结构与索引由 `database/migrations` 在启动时应用，测试覆盖完整。
 
 ## 技术栈
 
@@ -33,9 +33,9 @@ go run ./cmd/server admin create -username owner
 #   默认生成 24 位随机密码并只打印一次；想自己指定就从管道读：
 #   echo 'my-long-passphrase' | go run ./cmd/server admin create -username owner -password-stdin
 
-# 然后启动服务并打开控制台（服务端渲染，不需要 Node）：
+# 然后启动服务（只提供 JSON API，控制台页面已移除）：
 go run ./cmd/server
-#   http://localhost:8080/admin
+#   http://localhost:8080/healthz
 
 # 工具链与常用命令走 mise（版本都钉在 mise.toml，第一次先 mise install）：
 mise install   # 装 Go 1.26.1 / air / golangci-lint
@@ -48,8 +48,7 @@ mise run cover # 覆盖率到 coverage.out / coverage.html
 mise run lint  # golangci-lint（含 gofmt / goimports 检查）
 mise tasks     # 其余任务
 
-# air 会盯着 webui_assets / webui_templates / migrations —— 这些是 go:embed 进
-# 二进制的，只重启进程而不重编译等于没改。编译失败时旧进程继续服务，页面不会白。
+# air 会盯着 database/migrations —— 它被 go:embed 进二进制，只重启进程而不重编译等于没改。
 
 # 其他环境必须显式给库地址（不设会启动失败，而不是悄悄连 localhost）
 APP_ENV=production DATABASE_URL='postgres://pavo_app:secret@db:5432/pavo?sslmode=disable' go run ./cmd/server
@@ -117,10 +116,6 @@ curl -X PATCH http://localhost:8080/api/v1/comments/<id>/status \
 │   │   ├── service.go          # 登录、会话、账号管理、改密、引导
 │   │   ├── repo_postgres.go    # PostgreSQL 仓储适配器
 │   │   ├── handler_http.go     # 路由、鉴权中间件、handler
-│   │   ├── webui.go            # /admin 服务端渲染控制台（Cookie + CSRF + 静态资源）
-│   │   ├── webui_templates/    # layout 与首页/评论管理/最近活动/邮件模板（内嵌进二进制）
-│   │   ├── webui_assets/css/   # app.css：自带的设计系统（令牌 + 组件）
-│   │   ├── webui_assets/js/    # app.js（toast/贪睡/确认）+ theme.js（明暗主题）
 │   │   └── payload.go              # 请求/响应形状（不含任何密码字段）
 │   ├── server/                 # 装配根：配置、存储、跨模块适配器、HTTP 服务与优雅停机
 │   └── platform/               # 跨模块横切能力，不含业务
@@ -259,45 +254,10 @@ cmd ──┬──▶ comment ──┬──┐
 - 创建/重置都会写审计（操作者记为 `cli`），所以「谁在什么时候造了这个账号」查得到。
 - `ADMIN_BOOTSTRAP_USERNAME/PASSWORD` 仍然保留，但它只是**自动化部署**的替代路径（比如容器首次启动）；手动部署请用上面的命令，不必把密码放进环境变量。
 
-### 管理界面（/admin）
 
-服务端渲染的控制台，模板内嵌在二进制里，没有 Node、没有构建步骤、没有外部静态资源：
+### 管理接口（/api/v1/admin）
 
-| 页面 | 作用 |
-|---|---|
-| `GET /admin` | 首页仪表盘：待审/今日新增/已通过/垃圾四个数字、待审评论、最近活动（只列登录） |
-| `GET /admin/login` | 登录表单；同一套账号体系，失败文案不区分账号不存在/密码错 |
-| `GET /admin/comments` | 评论管理：待审/已通过/已拒绝/垃圾四个状态，支持搜索与批量操作；顶部有「免审核：新评论直接发布」开关（默认关闭） |
-| `GET /admin/mail` | 邮箱管理：SMTP 账号、发件人与收件人、两个通知开关都可编辑（存 `mail_settings`），并可当场测试发信 |
-| `GET /admin/audit` | 最近活动：全量记录，可按 `action` 过滤，可勾选删除（首页只显示最近 8 次登录） |
-
-**导航是「首页 / 评论管理 / 邮箱管理」，账号入口收在右上角头像菜单里。** 点「账号设置」打开的是当前页上的模态框（原生 `<dialog>`，不依赖任何 JS 库），只有显示名和改密两个表单；没有账号列表、没有「新建管理员」、没有启停和删除按钮。多账号仍然可以通过 JSON API 完成，但页面上不提供——个人站点一个账号足够，每多一个账号就多一份要保护的凭据，也多一次把自己锁在外面的机会。
-
-- **与 JSON API 是两套认证**：页面用 `HttpOnly; SameSite=Strict; Path=/admin` 的 cookie，API 仍只认 `Authorization: Bearer`。这样 API 不会因为浏览器自动带 cookie 而变成 CSRF 面。
-- **CSRF 用同步令牌**：令牌放在另一个 HttpOnly cookie 里，服务端渲染进每个表单的隐藏域，POST 时常量时间比较。SameSite 是第一道防线，令牌是第二道——只靠其中任何一个都不够。
-- **样式与脚本是独立资源**：`/admin/assets/app.css`、`app.js`、`theme.js`，`//go:embed` 进二进制，URL 带内容哈希、`Cache-Control: immutable`，并提供 ETag/304。页面本身不带内联 `<style>`/`<script>`/`style=`。
-- **所有页面 `no-store`**，并带 `CSP: default-src 'none'; style-src 'self'; script-src 'self'`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`。删除确认从内联 `onsubmit` 移到了 `app.js`，所以不需要 `unsafe-inline`。
-- **提醒可以临时关掉**：点掉「仍在使用初始密码」后，`app.js` 写一个 `admin_snooze_initial_password` cookie（`Path=/admin; Max-Age=600; SameSite=Strict`），服务端在 10 分钟内不再渲染这条提醒（以及登录页的初始凭据提示），到期后自动恢复。
-- **表单是 POST + 303 重定向（PRG）**：刷新不会重复提交；错误用 `?err=<code>` 回到列表页，文案在服务端映射，URL 里不携带任意文本。
-- **审核动作由控制台写审计**，账号动作复用 admin service 自己的审计，操作者都取当前会话的账号。
-- 生产环境把 `ADMIN_COOKIE_SECURE=true` 打开；本地 `http://localhost` 必须保持关闭，否则浏览器不存 cookie，登录会静默失败。
-- **通知统一是弹窗**：页面顶部居中（`position: fixed`）的 toast，全部会自动收起——成功 5 秒、信息 8 秒、警告 10–12 秒、错误 10 秒。鼠标悬停或键盘聚焦时倒计时暂停，`Esc` 关闭最新一条，也可以点 `×`；页面里不再有内嵌横幅。
-- **自动收起不会替你静默提醒**：只有手动点 `×` 才会写 10 分钟的贪睡 cookie。倒计时结束只是收起这一条，下一次页面加载仍会重新出现——提醒的目的是被看到，不是被计时器吞掉。
-- **初始密码提醒**：`admin_accounts.password_is_initial` 为 true 时，每个页面都会弹一条提醒并带「去修改」链接，直到账号自己把密码改掉。管理员在控制台重置别人的密码会把它重新置为 true——目标用户仍然需要自己选一个密码。API 的账号对象也暴露 `passwordIsInitial`。
-- **开发环境的登录页会显示初始凭据**：当恰好一个账号还持有初始密码、且服务运行在开发环境时，登录页顶部直接显示「账号 admin / 初始密码 pavoadmin123」。这是刻意的开发便利，登录页本身是未认证页面——**不要把开发环境的控制台暴露到公网**。
-- **生产环境什么都不显示**：`APP_ENV=production` 时不预置默认账号、不写 `initial_password` 明文、登录页只给通用提示（账号由 `server admin create` 创建，忘记密码用 `server admin passwd` 重置）。
-- **改密后提醒消失**：改密会同时清掉 `initial_password` 明文与 `password_is_initial` 标记，提示和登录页的初始凭据展示一起停止。
-- **主题色是 `#37B880`**：`app.css` 顶部定义 `--brand-50…900` 八级色深，`--primary` 取 500，hover/active 取 600/700，浅色底和焦点环用同一色相的 `rgb(55 184 128 / …)`。组件只引用语义变量，改主题是改这一块。
-- **外壳是「卡片 + 胶囊导航」**：吸顶半透明导航、圆角 16px 的卡片与面板、四张统计卡、右侧活动流。首页的四个数字（待审 / 今日新增 / 已通过 / 垃圾）来自一次 `GROUP BY status` 加一次按时间计数，没有引入图表库。
-- **最近活动只列登录**：右侧活动流显示最近 8 次 `auth.login`（用户名、IP、相对时间），「全部 →」进入按该动作过滤的日志页。审核动作仍在完整日志里，因为「谁在什么时候删了哪条评论」需要能翻历史。
-- **没有 CSS 框架**：`app.css` 是一套自带的设计系统，分三层——tokens（颜色/间距/字号/圆角/动效/层级）、base（重置、排版、焦点、滚动条）、components（按钮、输入、复选框、徽章、卡片、表格、分段筛选、批量栏、toast、弹窗、空状态）。类名用 `block__element` + `is-*`，模板里没有框架类。
-- **深色模式是换令牌**：`theme.js` 在首屏前按 `prefers-color-scheme` 写 `<html data-theme="dark">`，`app.css` 只重写语义变量，组件规则不重复。
-- **动效有档位**：120ms（状态）/200ms（表面）/280ms（浮层），统一 `cubic-bezier(.2,.8,.2,1)`；`prefers-reduced-motion` 下全部压到 1ms。
-- **可访问性**：`:focus-visible` 焦点环、跳过导航链接、`aria-current`、toast 的 `aria-live`、表格表头 `scope`、图标 `aria-hidden`。
-- **可用性**：所有交互元素有 `:focus-visible` 焦点环；按钮/输入有 hover、active、disabled 状态；表头 `scope`、当前导航 `aria-current`、跳过导航链接、toast `aria-live`；尊重 `prefers-reduced-motion`。页面不加载任何外部字体、图片或脚本，CSP 仍然是 `default-src 'none'`。
-- **审核队列可以搜索**：关键词同时匹配作者名、邮箱、正文与文章 slug（`ILIKE`，`%` `_` `\` 已转义），并保留在状态切换、分页和审核动作的跳转里。搜索走的是同一份 WHERE 片段（`commentFilter`），列表和计数不会各说各话。
-- **状态标签带数量**：四个状态各显示当前筛选下的条数（一条 `GROUP BY status`），一眼能看出「队列空了」还是「被筛选藏了」。
-- 已知取舍：审核队列每页 50 条带「下一页」、删除按钮用原生 `confirm()`。评论正文按纯文本转义展示，不渲染 Markdown。
+控制台（`/admin` 服务端渲染页面）已移除，只保留 Bearer 认证的 JSON 接口：登录/登出/会话、账号 CRUD、改密、会话列表与撤销、审计日志。页面层的 cookie、CSRF、模板与静态资源随控制台一起删除，历史实现见 git 记录。
 
 ## 配置
 
@@ -320,7 +280,7 @@ cmd ──┬──▶ comment ──┬──┐
 | `ADMIN_SESSION_TTL` | `168h` | 管理员登录有效期。绝对过期，不滑动；服务端会把它夹在 15 分钟 ~ 30 天之间 |
 | `ADMIN_BOOTSTRAP_USERNAME` | 空 | 可选：自动化部署时引导首个账号；手动创建请用 `server admin create`。与下一项必须同时设置 |
 | `ADMIN_BOOTSTRAP_PASSWORD` | 空 | 可选：引导账号的密码，≥12 字符；账号表非空时忽略 |
-| `ADMIN_COOKIE_SECURE` | `false` | `/admin` 控制台 cookie 是否加 `Secure`。HTTPS 部署必须打开；本地 http 必须关闭 |
+| `ADMIN_COOKIE_SECURE` | `false` | 控制台移除后不再生效（JSON API 只认 Bearer），保留仅为配置兼容 |
 | `SPAM_ENABLED` | `true` | 内置反垃圾开关。命中只把评论标成 `spam`（进审核列表），不会删除、也不会自动发布 |
 | `SPAM_THRESHOLD` | `60` | 评分阈值：达到即判垃圾。硬信号（联系方式、重复正文、IP 刷屏）单条就能到线，软信号要叠加 |
 | `SPAM_WINDOW` | `10m` | 频率类规则的统计窗口 |
@@ -405,7 +365,7 @@ cmd ──┬──▶ comment ──┬──┐
 - `admin_sessions.token_hash` 是唯一索引，也是每次鉴权的唯一一次查询；库里不存明文 token，所以数据库被拖走也不能拿来当会话用。
 - `admin_accounts.username` 有 `CHECK` 钉住小写与字符集，另有唯一索引：服务层的校验被脚本绕过时，数据库仍然拒绝第二个同名账号。`password_hash` 的 `CHECK` 只校验编码形状，不校验内容——内容由 PBKDF2 保证。
 - `expires_at` 是绝对时间，配一条 `CHECK (expires_at > created_at)`；启动时按 `expires_at` 清一次过期会话。已撤销的行留到过期才删，因为审计日志还要能点名是哪个会话做的操作。
-- `audit_logs` 只追加、不修改：`actor_id` 故意**不建外键**（账号删了，历史还要能读），`actor_name` 存当时的用户名快照，`detail` 用 `jsonb` 以便 `detail->>'status'` 这类查询。三个索引分别服务「全量倒序」「按 action 过滤」「按 actor 过滤」。控制台能删掉勾选的条目（误记清理），每次删除都追加一条 `audit.delete`。
+- `audit_logs` 只追加、不修改：`actor_id` 故意**不建外键**（账号删了，历史还要能读），`actor_name` 存当时的用户名快照，`detail` 用 `jsonb` 以便 `detail->>'status'` 这类查询。三个索引分别服务「全量倒序」「按 action 过滤」「按 actor 过滤」。批量删除通过 API 完成（误记清理），每次删除都追加一条 `audit.delete`。
 - 审计写入是尽力而为：写失败只记一条 warning，不让「审计表满了」把审核动作变成 500。
 - `admin_accounts.initial_password` 是唯一保存明文密码的地方，用途只有一个：开发环境的登录页展示初始凭据。账号自己改密会把它清空，管理员重置会写入新值；**只有开发环境会写它**（`WithPlaintextInitialPassword`），生产始终为 NULL。它是登记在案的安全取舍：在那段时间里，任何能打开登录页或读到库的人都能拿到这个密码。
 
@@ -486,7 +446,7 @@ DATABASE_URL='postgres://Pavo:secret@127.0.0.1:5432/pavo?sslmode=disable' mise r
 - [ ] 审核辅助：待审列表分页
 - [ ] 限流：发评论、读计数、**管理员登录**都还没有速率限制，公开接口可能被刷（要按端点分级，且计数在多实例下需要共享存储；进程内桶只会在单实例时看起来有效）
 - [ ] 幂等键的清理目前只在启动时 `Prune` 一次，长期运行应改成定时任务（`idempotency_keys` 只增不减）
-- [ ] 管理员会话清理同样只在启动时跑一次；审计日志 `audit_logs` 还没有保留策略（目前只有控制台里手动勾选删除）
+- [ ] 管理员会话清理同样只在启动时跑一次；审计日志 `audit_logs` 还没有保留策略（目前只能通过 API 手动删除）
 - [ ] 多角色 RBAC：现在刻意是**单角色**——每个管理员都能审核、管账号、读审计，靠「不能动自己 / 不能动最后一个」兜底。需要分级时再加角色与权限点
 - [ ] `/readyz` 目前只看进程存活，应加一次数据库 ping
 - [ ] 已有三个领域模块，`comment`、`count`、`admin` 按 2.3 评估是否拆子包

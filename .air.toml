@@ -2,8 +2,8 @@
 # 用法：mise run run（air 由 mise.toml 声明，mise install 会装上）。
 #
 # 为什么不用 `air init` 生成的默认配置：那个只盯 .go，而这个服务把
-# webui_assets / webui_templates / migrations 全部 go:embed 进二进制 ——
-# 改一行模板或一条迁移却不重启，看到的就是「改了没反应」。
+# database/migrations 全部 go:embed 进二进制 —— 改一条迁移却不重启，看到的
+# 就是「改了没反应」。
 
 root = "."
 tmp_dir = "tmp"
