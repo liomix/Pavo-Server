@@ -17,7 +17,7 @@ func newStore(t *testing.T) *mail.Store {
 	t.Helper()
 
 	db := postgrestest.Open(t)
-	postgrestest.Migrate(t, db, mail.Migrate)
+	postgrestest.Migrate(t, db)
 
 	tx := postgrestest.Tx(t, db)
 	if _, err := tx.ExecContext(context.Background(), `DELETE FROM mail_settings`); err != nil {

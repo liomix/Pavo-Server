@@ -20,7 +20,7 @@ func newPostgresRepository(t *testing.T) *like.PostgresRepository {
 	t.Helper()
 
 	db := postgrestest.Open(t)
-	postgrestest.Migrate(t, db, like.Migrate)
+	postgrestest.Migrate(t, db)
 
 	tx := postgrestest.Tx(t, db)
 	if _, err := tx.ExecContext(context.Background(), `TRUNCATE post_likes`); err != nil {

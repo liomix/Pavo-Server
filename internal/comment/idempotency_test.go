@@ -29,8 +29,7 @@ func newIdempotentRouter(t *testing.T) (http.Handler, *comment.PostgresRepositor
 	t.Helper()
 
 	db := postgrestest.Open(t)
-	postgrestest.Migrate(t, db, comment.Migrate)
-	postgrestest.Migrate(t, db, idempotency.Migrate)
+	postgrestest.Migrate(t, db)
 	tx := postgrestest.Tx(t, db)
 
 	repo := comment.NewPostgresRepository(tx)

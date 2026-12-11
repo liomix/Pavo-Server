@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/liomix/pavo-server/database"
 	"github.com/liomix/pavo-server/internal/platform/config"
 	"github.com/liomix/pavo-server/internal/platform/postgres"
 )
@@ -97,14 +98,23 @@ func Tx(t *testing.T, db *sql.DB) *sql.Tx {
 	return tx
 }
 
-// Migrate runs apply against the development database.
+// Migrate applies the project schema to the development database.
 //
-// It no longer takes an advisory lock of its own: the runner it calls
-// (postgres.Migrate) now acquires one, and taking it twice on two different
-// sessions would deadlock against itself. That was the whole reason this helper
-// used to do it — two packages migrating at once during `go test ./...` — so the
-// guarantee moved to where the work happens.
-func Migrate(t *testing.T, db *sql.DB, apply func(context.Context, *sql.DB) error) {
+// One entry point for every package: database/migrations is a single ordered
+// stream, so a test never has to know which module's files it needs. The
+// advisory lock belongs to the runner (postgres.Migrate), which is why this
+// helper does not take a second one.
+func Migrate(t *testing.T, db *sql.DB) {
+	t.Helper()
+
+	if err := database.Migrate(context.Background(), db); err != nil {
+		t.Fatalf("apply the schema: %v", err)
+	}
+}
+
+// Apply runs an arbitrary migrator against the development database. It exists
+// for the runner's own tests, which feed purpose-built file sets.
+func Apply(t *testing.T, db *sql.DB, apply func(context.Context, *sql.DB) error) {
 	t.Helper()
 
 	if err := apply(context.Background(), db); err != nil {

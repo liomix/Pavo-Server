@@ -14,7 +14,7 @@ func newTestStore(t *testing.T) (*Store, context.Context) {
 	t.Helper()
 
 	db := postgrestest.Open(t)
-	postgrestest.Migrate(t, db, Migrate)
+	postgrestest.Migrate(t, db)
 	return NewStore(postgrestest.Tx(t, db)), context.Background()
 }
 

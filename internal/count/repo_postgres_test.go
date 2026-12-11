@@ -20,7 +20,7 @@ func newPostgresRepository(t *testing.T) *count.PostgresRepository {
 	t.Helper()
 
 	db := postgrestest.Open(t)
-	postgrestest.Migrate(t, db, count.Migrate)
+	postgrestest.Migrate(t, db)
 
 	tx := postgrestest.Tx(t, db)
 	if _, err := tx.ExecContext(context.Background(),

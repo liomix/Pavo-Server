@@ -58,11 +58,11 @@ func TestMigrateAppliesOnceAndIsIdempotent(t *testing.T) {
 	apply := func(ctx context.Context, db *sql.DB) error {
 		return postgres.Migrate(ctx, db, fsys, "migrations")
 	}
-	postgrestest.Migrate(t, db, apply)
+	postgrestest.Apply(t, db, apply)
 
 	// Running again must not re-execute anything: the INSERT above would fail
 	// on the primary key, which makes a re-run visible as an error.
-	postgrestest.Migrate(t, db, apply)
+	postgrestest.Apply(t, db, apply)
 
 	var rows int
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM migrate_probe`).Scan(&rows); err != nil {

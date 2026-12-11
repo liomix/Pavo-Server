@@ -24,7 +24,7 @@ func newPostgresRepository(t *testing.T) *comment.PostgresRepository {
 	t.Helper()
 
 	db := postgrestest.Open(t)
-	postgrestest.Migrate(t, db, comment.Migrate)
+	postgrestest.Migrate(t, db)
 
 	tx := postgrestest.Tx(t, db)
 	// Each case starts from an empty table so the assertions can talk about

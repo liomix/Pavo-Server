@@ -5,7 +5,7 @@ Pavo 博客的 Go 后端。当前实现**评论**、**站点访问计数**与**�
 ## 技术栈
 
 - Go 1.26.1（`go.mod` 与 `mise.toml` 同版本）；标准库为主（`net/http`、`log/slog`、`database/sql`、`crypto/rand`），唯一的第三方依赖是 PostgreSQL 驱动 [`jackc/pgx`](https://github.com/jackc/pgx)（经 `database/sql` 使用）
-- PostgreSQL 15+；schema 由 `internal/<module>/migrations/*.sql` 在启动时迁移，不需要手工建表
+- PostgreSQL 15+；schema 由 `database/migrations/*.sql` 在启动时按编号迁移，不需要手工建表
 - 表驱动测试 + `go vet` + `golangci-lint`
 - OpenAPI 3.1 契约（`api/openapi.yaml`）
 - 开发规范：`docs/go-rule.md`（Go）、`docs/前后端 API 通信规范.md`（接口契约）、`docs/PostgreSQL规范.md`（库表与查询）
@@ -88,6 +88,10 @@ curl -X PATCH http://localhost:8080/api/v1/comments/<id>/status \
 
 ```
 .
+├── database/                   # 库的全部定义：编号迁移 + 当前 schema 快照
+│   ├── migrations/             # 0001_admin.sql … 0022_mail_owner_key_default.sql（按编号执行）
+│   ├── pavo.sql                # 全部迁移应用后的 schema 基线（可直接 psql -f 建库）
+│   └── schema.go               # 内嵌 migrations 并暴露 Migrate
 ├── cmd/server/                 # 唯一入口：装配依赖 + 启动/优雅停机
 ├── internal/
 │   ├── comment/                # 评论模块（一个 Go 包，自带全部分层）
@@ -96,8 +100,6 @@ curl -X PATCH http://localhost:8080/api/v1/comments/<id>/status \
 │   │   ├── service.go          # 用例编排、分页、审核策略
 │   │   ├── credential.go       # 作者删除凭据的签发与比对
 │   │   ├── repo_postgres.go    # PostgreSQL 仓储适配器
-│   │   ├── migrate.go          # 内嵌并应用本模块迁移
-│   │   ├── migrations/         # 0001_comments.sql、0002_comment_constraints.sql
 │   │   ├── handler_http.go     # 路由注册与 handler
 │   │   └── payload.go              # 请求/响应形状
 │   ├── count/                  # 计数模块：站点访问量 + 文章阅读量
@@ -105,8 +107,6 @@ curl -X PATCH http://localhost:8080/api/v1/comments/<id>/status \
 │   │   ├── port.go             # Repository：写入与读取共用一次原子操作
 │   │   ├── service.go          # RecordSiteVisit / SiteStats / RecordPostView / PostViews
 │   │   ├── repo_postgres.go    # PostgreSQL 仓储适配器（事务内做访客去重）
-│   │   ├── migrate.go          # 内嵌并应用本模块迁移
-│   │   ├── migrations/         # 0001_counters.sql、0002_counter_constraints.sql
 │   │   ├── handler_http.go     # 路由注册与 handler
 │   │   └── payload.go              # 请求/响应形状
 │   ├── admin/                  # 管理员模块：账号、登录会话、审计查询
@@ -116,8 +116,6 @@ curl -X PATCH http://localhost:8080/api/v1/comments/<id>/status \
 │   │   ├── port.go             # Repository / AuditStore
 │   │   ├── service.go          # 登录、会话、账号管理、改密、引导
 │   │   ├── repo_postgres.go    # PostgreSQL 仓储适配器
-│   │   ├── migrate.go          # 内嵌并应用本模块迁移
-│   │   ├── migrations/         # 0001_admin.sql
 │   │   ├── handler_http.go     # 路由、鉴权中间件、handler
 │   │   ├── webui.go            # /admin 服务端渲染控制台（Cookie + CSRF + 静态资源）
 │   │   ├── webui_templates/    # layout 与首页/评论管理/最近活动/邮件模板（内嵌进二进制）
@@ -126,13 +124,13 @@ curl -X PATCH http://localhost:8080/api/v1/comments/<id>/status \
 │   │   └── payload.go              # 请求/响应形状（不含任何密码字段）
 │   └── platform/               # 跨模块横切能力，不含业务
 │       ├── apperr/             # 全项目共享的错误类别与 ValidationError
-│       ├── audit/              # 审计日志：Event / Recorder / Store + 迁移
+│       ├── audit/              # 审计日志：Event / Recorder / Store
 │       ├── config/             # 环境变量解析与启动校验
 │       ├── cursor/             # 游标分页的编解码（admin / audit 共用）
 │       ├── httpkit/            # 路由、中间件、JSON 编解码、错误映射
 │       ├── postgres/           # 连接池、Executor 接口、DSN 脱敏、迁移执行器、约束冲突判定
 │       │   └── postgrestest/   # 集成测试连开发库 + 事务回滚的助手（只被测试引用）
-│       ├── idempotency/        # 幂等键存储（表 + 迁移）
+│       ├── idempotency/        # 幂等键存储（表在 database/migrations）
 │       ├── mail/               # 通知邮件：SMTP 客户端、设置行（表 + 迁移）、异步队列
 │       └── id/                 # 加密随机标识符
 ├── api/openapi.yaml            # API 契约
@@ -155,7 +153,7 @@ cmd ──┬──▶ comment ──┬──┐
 - 模块间：单向依赖，模块之间互不引用。跨模块只使用对方导出的类型与服务；`comment` 通过 `HTTPConfig.AdminAuthorizer` 接受 admin 会话，依赖的是 `platform/audit.Actor`，不是 admin 包。
 - `platform/*` 不依赖任何业务模块，否则会退化成上帝包。审计的写入端口和存储都在 `platform/audit`，admin 与 comment 各自通过它落一条记录。
 
-`cmd/server` 是唯一装配点：`postgres.Open` 建连接池 → 各模块 `Migrate`（含 `platform/audit`、`platform/idempotency`）应用 SQL → 注入仓储与服务 → 从环境变量引导第一个管理员。新增一张表只需要在对应模块的 `migrations/` 下加一个文件，不用改装配代码，也不用另一个模块知道它。
+`cmd/server` 是唯一装配点：`postgres.Open` 建连接池 → `database.Migrate` 按编号应用 `database/migrations` → 注入仓储与服务 → 从环境变量引导第一个管理员。新增一张表只需要在 `database/migrations/` 下加一个文件（编号接在末尾），不用改装配代码，也不用另一个模块知道它。
 
 ### 关于单包模块
 
@@ -213,7 +211,7 @@ cmd ──┬──▶ comment ──┬──┐
 - **状态码分得清**：`400` 是请求本身读不出来（JSON 坏了、游标不是本服务发的），`413` 超过体积上限，`415` 不是 `application/json`，`422` 是读得出来但字段不合格 —— 422 的 `errors[]` **一次列出所有**不合格字段，`field` 直接对应请求体路径（`author.email`），前端可以逐个标红。
 - **未知字段忽略而不是报错**：客户端先上新字段、服务端后支持，这个发布顺序才不会断。
 - **列表用游标翻页**：`?limit=20&cursor=...`，响应是 `{items, nextCursor}`，`nextCursor` 为 `null` 表示到底。排序是全序 `(created_at DESC, id DESC)`，游标记的是上一页最后一行，所以翻页期间有人发评论也不会重复或漏项。
-- **正文存的是源，不是渲染结果**：`body` 是作者写的 Markdown，行内表情写成短码 `:huoying/hy-1:`，由阅读端拿同一份配置翻译成图片。存 `<img>` 会让那条评论把当时的资源地址焊死（换目录就全成破图），也会让 2000 字的额度被标记吃掉（一个标签 77 字符，一个短码 15），还会把字段变成「可信 HTML」。见 `internal/comment/migrations/0004_body_is_source.sql`。
+- **正文存的是源，不是渲染结果**：`body` 是作者写的 Markdown，行内表情写成短码 `:huoying/hy-1:`，由阅读端拿同一份配置翻译成图片。存 `<img>` 会让那条评论把当时的资源地址焊死（换目录就全成破图），也会让 2000 字的额度被标记吃掉（一个标签 77 字符，一个短码 15），还会把字段变成「可信 HTML」。见 `database/migrations/0008_comment_body_is_source.sql`。
 - **`parentId` 显式给 `null`**，不是省略字段：客户端要能区分「顶层评论」和「响应里没这个字段」。
 - **每个 GET 都写了缓存语义**：公开数据 `public, max-age=0, must-revalidate` + `ETag`（`If-None-Match` 命中回 304），写操作和带凭据的响应 `no-store`。
 - **`POST` 的幂等键**：客户端按「一次提交一个键」生成，`POST /comments` 带 `Idempotency-Key` 时，同键同体重发会回放首次响应（并带 `Idempotency-Replayed: true`），同键换内容返回 `409`。键存在 `idempotency_keys` 表里（唯一索引抢占），不是进程内 map —— 多实例下只有共享存储才算数。
@@ -450,7 +448,7 @@ DATABASE_URL='postgres://Pavo:secret@127.0.0.1:5432/pavo?sslmode=disable' mise r
 - 开发库连不上时同样的用例 skip 带着原因打印出来，所以没装 PostgreSQL 的机器上 `go test ./...` 仍然会跑完（只跑单测）。
 - 会制造数据库错误的用例（重复主键、悬空 `parentId`）各自一个事务：PostgreSQL 里任何一条语句失败都会让整个事务进入 aborted 状态，同一事务里期待第二个约束错误只会看到 25P02。
 - 迁移执行器的两个用例绕不开 DDL，所以它们在开发库里建 `migrate_probe` / `migrate_broken` 这类探针表，`t.Cleanup` 负责删掉。
-- 多个包会被并行迁移，`postgrestest.Migrate` 用 `pg_advisory_lock` 串行化，避免两个会话同时建 `schema_migrations` 撞系统目录。
+- 多个包会并行跑迁移，`database.Migrate` 内部用 `pg_advisory_lock` 串行化，避免两个会话同时建 `schema_migrations` 撞系统目录。
 
 当前覆盖率：`admin` 76.6%、`comment` 90.7%、`count` 93.8%、`audit` 84.2%、`cursor` 100%、`config` 94.6%、`httpkit` 82.7%、`postgres` 77.2%、`idempotency` 71.4%、`id` 80%。
 

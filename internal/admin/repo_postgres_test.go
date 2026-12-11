@@ -25,7 +25,7 @@ func newPostgresRepository(t *testing.T) *admin.PostgresRepository {
 	t.Helper()
 
 	db := postgrestest.Open(t)
-	postgrestest.Migrate(t, db, admin.Migrate)
+	postgrestest.Migrate(t, db)
 
 	tx := postgrestest.Tx(t, db)
 	// TRUNCATE is transactional in PostgreSQL, so this empties the table for

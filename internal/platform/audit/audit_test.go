@@ -18,7 +18,7 @@ func newStore(t *testing.T) *audit.Store {
 	t.Helper()
 
 	db := postgrestest.Open(t)
-	postgrestest.Migrate(t, db, audit.Migrate)
+	postgrestest.Migrate(t, db)
 
 	tx := postgrestest.Tx(t, db)
 	if _, err := tx.ExecContext(context.Background(), `TRUNCATE audit_logs`); err != nil {

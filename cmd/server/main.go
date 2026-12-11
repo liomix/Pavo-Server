@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/liomix/pavo-server/database"
 	"github.com/liomix/pavo-server/internal/admin"
 	"github.com/liomix/pavo-server/internal/comment"
 	"github.com/liomix/pavo-server/internal/count"
@@ -385,7 +386,7 @@ func run() error {
 	return nil
 }
 
-// openDatabase opens the pool and applies every module's migrations.
+// openDatabase opens the pool and applies the schema.
 //
 // The server and the operator commands share this path on purpose: a CLI that
 // skipped migrations could write to a schema the server's queries do not
@@ -402,25 +403,13 @@ func openDatabase(ctx context.Context, cfg *config.Config) (*sql.DB, error) {
 		return nil, err
 	}
 
-	// Each module owns its DDL, so adding a table is a migration file next to
-	// the module rather than an edit here.
-	steps := []struct {
-		module  string
-		migrate func(context.Context, *sql.DB) error
-	}{
-		{"comment", comment.Migrate},
-		{"count", count.Migrate},
-		{"like", like.Migrate},
-		{"audit", audit.Migrate},
-		{"admin", admin.Migrate},
-		{"mail", mail.Migrate},
-		{"idempotency", idempotency.Migrate},
-	}
-	for _, step := range steps {
-		if err := step.migrate(ctx, db); err != nil {
-			_ = db.Close()
-			return nil, fmt.Errorf("migrate %s: %w", step.module, err)
-		}
+	// One ordered stream of files in database/migrations: a new table adds a
+	// file there, and nothing here changes. The numbering carries the order,
+	// so a module that alters another module's table is visible as a lower
+	// number instead of a line someone has to place correctly.
+	if err := database.Migrate(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, err
 	}
 	return db, nil
 }
