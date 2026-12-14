@@ -10,6 +10,7 @@ import (
 
 	"github.com/liomix/pavo-server/internal/comment"
 	"github.com/liomix/pavo-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/platform/cursor"
 	"github.com/liomix/pavo-server/internal/platform/postgres/postgrestest"
 )
 
@@ -208,12 +209,12 @@ func TestPostgresRepositoryListPagingAndStatus(t *testing.T) {
 	// Continue after the last row of page 1: the cursor names the row, so a
 	// comment inserted above it cannot shift what comes next. That is the whole
 	// reason the listing does not use OFFSET.
-	cursor := comment.Cursor{CreatedAt: page[len(page)-1].CreatedAt, ID: page[len(page)-1].ID}
+	position := cursor.Cursor{CreatedAt: page[len(page)-1].CreatedAt, ID: page[len(page)-1].ID}
 	if err := repo.Create(ctx, storedComment("a-4", "hello", "", comment.StatusApproved, base.Add(30*time.Minute))); err != nil {
 		t.Fatalf("Create(a-4) error = %v", err)
 	}
 
-	next, err := repo.List(ctx, comment.Query{PostSlug: "hello", Limit: 2, Cursor: &cursor})
+	next, err := repo.List(ctx, comment.Query{PostSlug: "hello", Limit: 2, Cursor: &position})
 	if err != nil {
 		t.Fatalf("List(page 2) error = %v", err)
 	}
@@ -221,7 +222,7 @@ func TestPostgresRepositoryListPagingAndStatus(t *testing.T) {
 		t.Errorf("page 2 = %v, want [a-2 a-1] and no repeat of the rows page 1 returned", idsOf(next))
 	}
 
-	older := comment.Cursor{CreatedAt: base.Add(-time.Minute), ID: "z-0"}
+	older := cursor.Cursor{CreatedAt: base.Add(-time.Minute), ID: "z-0"}
 	beyond, err := repo.List(ctx, comment.Query{PostSlug: "hello", Limit: 2, Cursor: &older})
 	if err != nil {
 		t.Fatalf("List(beyond) error = %v", err)

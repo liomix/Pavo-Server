@@ -16,6 +16,7 @@ import (
 
 	"github.com/liomix/pavo-server/internal/platform/apperr"
 	"github.com/liomix/pavo-server/internal/platform/audit"
+	"github.com/liomix/pavo-server/internal/platform/cursor"
 	"github.com/liomix/pavo-server/internal/platform/httpkit"
 	"github.com/liomix/pavo-server/internal/platform/idempotency"
 )
@@ -545,7 +546,7 @@ func (h *commentHandler) list(w http.ResponseWriter, r *http.Request) {
 		httpkit.WriteError(w, r, h.logger, err)
 		return
 	}
-	cursor, err := DecodeCursor(query.Get("cursor"))
+	position, err := cursor.Decode(query.Get("cursor"))
 	if err != nil {
 		httpkit.WriteError(w, r, h.logger, err)
 		return
@@ -568,8 +569,8 @@ func (h *commentHandler) list(w http.ResponseWriter, r *http.Request) {
 		Status:   status,
 		Limit:    limit,
 	}
-	if cursor.ID != "" {
-		q.Cursor = &cursor
+	if position.ID != "" {
+		q.Cursor = &position
 	}
 
 	comments, nextCursor, err := h.svc.List(r.Context(), q)

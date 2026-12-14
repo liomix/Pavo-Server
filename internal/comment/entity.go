@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/liomix/pavo-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/platform/cursor"
 )
 
 // Field limits enforced by Validate. They are constants rather than
@@ -203,7 +204,7 @@ type Query struct {
 	// later row down a place and the next page repeats a row it already
 	// returned. A cursor names a row, so inserting above it changes nothing
 	// about what follows it.
-	Cursor *Cursor
+	Cursor *cursor.Cursor
 }
 
 // Validate reports whether the query can be executed as written.
@@ -224,7 +225,7 @@ func (q Query) Validate() error {
 		return &apperr.ValidationError{Field: "limit", Code: apperr.FieldOutOfRange, Message: "must not be negative"}
 	}
 	if q.Cursor != nil {
-		if err := q.Cursor.validate(); err != nil {
+		if err := q.Cursor.Validate(); err != nil {
 			return err
 		}
 	}

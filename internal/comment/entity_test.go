@@ -8,6 +8,7 @@ import (
 
 	"github.com/liomix/pavo-server/internal/comment"
 	"github.com/liomix/pavo-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/platform/cursor"
 )
 
 func validComment() *comment.Comment {
@@ -158,7 +159,7 @@ func TestNormalizeBody(t *testing.T) {
 func TestQueryValidate(t *testing.T) {
 	t.Parallel()
 
-	cursor := comment.Cursor{CreatedAt: time.Now().UTC(), ID: "c-1"}
+	position := cursor.Cursor{CreatedAt: time.Now().UTC(), ID: "c-1"}
 
 	tests := []struct {
 		name      string
@@ -166,11 +167,11 @@ func TestQueryValidate(t *testing.T) {
 		wantField string
 	}{
 		{name: "zero value", query: comment.Query{}},
-		{name: "full query", query: comment.Query{PostSlug: "hello", Status: comment.StatusApproved, Limit: 10, Cursor: &cursor}},
+		{name: "full query", query: comment.Query{PostSlug: "hello", Status: comment.StatusApproved, Limit: 10, Cursor: &position}},
 		{name: "bad slug", query: comment.Query{PostSlug: "hello world"}, wantField: "postSlug"},
 		{name: "bad status", query: comment.Query{PostSlug: "hello", Status: "archived"}, wantField: "status"},
 		{name: "negative limit", query: comment.Query{PostSlug: "hello", Limit: -1}, wantField: "limit"},
-		{name: "cursor without an id", query: comment.Query{PostSlug: "hello", Cursor: &comment.Cursor{CreatedAt: time.Now()}}, wantField: "cursor"},
+		{name: "cursor without an id", query: comment.Query{PostSlug: "hello", Cursor: &cursor.Cursor{CreatedAt: time.Now()}}, wantField: "cursor"},
 	}
 
 	for _, tt := range tests {

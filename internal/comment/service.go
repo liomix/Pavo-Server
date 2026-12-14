@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/liomix/pavo-server/internal/platform/apperr"
+	"github.com/liomix/pavo-server/internal/platform/cursor"
 	"github.com/liomix/pavo-server/internal/platform/id"
 )
 
@@ -265,7 +266,7 @@ func (s *Service) List(ctx context.Context, q Query) ([]*Comment, string, error)
 
 	comments = comments[:q.Limit]
 	last := comments[len(comments)-1]
-	return comments, EncodeCursor(Cursor{CreatedAt: last.CreatedAt, ID: last.ID}), nil
+	return comments, cursor.Encode(cursor.Cursor{CreatedAt: last.CreatedAt, ID: last.ID}), nil
 }
 
 // CountByPost reports how many comments each requested post has.
