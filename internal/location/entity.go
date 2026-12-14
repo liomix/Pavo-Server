@@ -2,10 +2,10 @@
 // from.
 //
 // It is a thin use case on purpose: the lookup itself is a third-party API
-// (declared as a port and implemented in internal/platform/amap by cmd/server),
-// and the only logic this module owns is what a location means — which address
-// is worth asking about, how far it is from the site owner, and what the answer
-// looks like on the wire.
+// (declared as a port here and implemented in internal/location/amap), and the
+// only logic this module owns is what a location means — which address is worth
+// asking about, how far it is from the site owner, and what the answer looks
+// like on the wire.
 //
 // Nothing is stored about a reader. A resolved location lives in memory for a
 // short while so one page does not spend the map provider's quota several times,

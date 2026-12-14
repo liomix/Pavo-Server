@@ -21,7 +21,7 @@ import (
 	"github.com/liomix/pavo-server/internal/count"
 	"github.com/liomix/pavo-server/internal/like"
 	"github.com/liomix/pavo-server/internal/location"
-	"github.com/liomix/pavo-server/internal/platform/amap"
+	"github.com/liomix/pavo-server/internal/location/amap"
 	"github.com/liomix/pavo-server/internal/platform/audit"
 	"github.com/liomix/pavo-server/internal/platform/config"
 	"github.com/liomix/pavo-server/internal/platform/httpkit"
@@ -318,7 +318,7 @@ func (a *app) buildLocation() error {
 		return nil
 	}
 
-	client, err := amap.New(amap.Config{
+	locator, err := amap.NewLocator(amap.Config{
 		Key:     a.cfg.Location.AMapKey,
 		Secret:  a.cfg.Location.AMapSecret,
 		Timeout: a.cfg.Location.Timeout,
@@ -328,7 +328,7 @@ func (a *app) buildLocation() error {
 	}
 
 	service, err := location.NewService(
-		amapLocator{client: client},
+		locator,
 		location.WithOwner(a.cfg.Location.OwnerLabel, location.Coordinates{
 			Latitude:  a.cfg.Location.OwnerLat,
 			Longitude: a.cfg.Location.OwnerLng,
