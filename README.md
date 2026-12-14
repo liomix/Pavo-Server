@@ -1,6 +1,6 @@
 # Pavo Server
 
-Pavo 博客的 Go 后端。当前实现**评论**、**站点访问计数**与**管理员接口**三块能力：标准库 `net/http` 的 REST API，按领域模块组织（`internal/comment`、`internal/count`、`internal/admin` 各自自带实体、用例、仓储与传输），数据存 **PostgreSQL**，表结构与索引由 `database/migrations` 在启动时应用，测试覆盖完整。
+Pavo 博客的 Go 后端。当前实现**评论**、**点赞**、**站点访问计数**、**读者定位**与**管理员接口**五块能力：标准库 `net/http` 的 REST API，按领域模块组织（`internal/comment`、`internal/like`、`internal/count`、`internal/location`、`internal/admin` 各自自带实体、用例、仓储与传输），数据存 **PostgreSQL**，表结构与索引由 `database/migrations` 在启动时应用，测试覆盖完整。
 
 ## 技术栈
 
@@ -8,7 +8,7 @@ Pavo 博客的 Go 后端。当前实现**评论**、**站点访问计数**与**�
 - PostgreSQL 15+；schema 由 `database/migrations/*.sql` 在启动时按编号迁移，不需要手工建表
 - 表驱动测试 + `go vet` + `golangci-lint`
 - OpenAPI 3.1 契约（`api/openapi.yaml`）
-- 开发规范：`docs/go-rule.md`（Go）、`docs/前后端 API 通信规范.md`（接口契约）、`docs/PostgreSQL规范.md`（库表与查询）
+- 开发约定：`docs/最高指示.md`（怎么干活）、`docs/项目结构.md`（目录树）。`docs/` 不进仓库，是写给自己的笔记
 
 ## 快速开始
 
@@ -87,51 +87,35 @@ curl -X PATCH http://localhost:8080/api/v1/comments/<id>/status \
 
 ```
 .
-├── database/                   # 库的全部定义：编号迁移 + 当前 schema 快照
+├── database/                   # 库的全部定义：编号迁移 + schema 快照 + 角色脚本
 │   ├── migrations/             # 0001_admin.sql … 0022_mail_owner_key_default.sql（按编号执行）
 │   ├── pavo.sql                # 全部迁移应用后的 schema 基线（可直接 psql -f 建库）
+│   ├── roles.sql               # 最小权限角色脚本（pavo_app / pavo_migrator）
 │   └── schema.go               # 内嵌 migrations 并暴露 Migrate
-├── cmd/server/                 # 唯一入口：解析参数，把控制权交给 internal/server
+├── cmd/server/                 # 唯一入口：启动服务，或执行 `server admin …`
 ├── internal/
-│   ├── comment/                # 评论模块（一个 Go 包，自带全部分层）
-│   │   ├── entity.go           # 实体、值对象、不变量校验
-│   │   ├── port.go             # 本模块声明的外部依赖（Repository / Moderator）
-│   │   ├── service.go          # 用例编排、分页、审核策略
-│   │   ├── credential.go       # 作者删除凭据的签发与比对
-│   │   ├── repo_postgres.go    # PostgreSQL 仓储适配器
-│   │   ├── handler_http.go     # 路由注册与 handler
-│   │   └── payload.go              # 请求/响应形状
-│   ├── count/                  # 计数模块：站点访问量 + 文章阅读量
-│   │   ├── entity.go           # Visit / PostView / SiteStats / PostViews 与不变量
-│   │   ├── port.go             # Repository：写入与读取共用一次原子操作
-│   │   ├── service.go          # RecordSiteVisit / SiteStats / RecordPostView / PostViews
-│   │   ├── repo_postgres.go    # PostgreSQL 仓储适配器（事务内做访客去重）
-│   │   ├── handler_http.go     # 路由注册与 handler
-│   │   └── payload.go              # 请求/响应形状
-│   ├── admin/                  # 管理员模块：账号、登录会话、审计查询
-│   │   ├── entity.go           # Account / Session、状态与字段不变量
-│   │   ├── password.go         # PBKDF2-HMAC-SHA256 摘要（自带 scheme/cost/salt）
-│   │   ├── token.go            # 会话 token 签发与摘要
-│   │   ├── port.go             # Repository / AuditStore
-│   │   ├── service.go          # 登录、会话、账号管理、改密、引导
-│   │   ├── repo_postgres.go    # PostgreSQL 仓储适配器
-│   │   ├── handler_http.go     # 路由、鉴权中间件、handler
-│   │   └── payload.go              # 请求/响应形状（不含任何密码字段）
-│   ├── server/                 # 装配根：配置、存储、跨模块适配器、HTTP 服务与优雅停机
+│   ├── comment/                # 评论：实体、端口、用例、作者凭据、仓储、HTTP
+│   ├── like/                   # 点赞：与评论同一套六件套
+│   ├── count/                  # 计数：站点访问量 + 文章阅读量
+│   ├── location/               # 定位：端口与用例，不含任何厂商形状
+│   │   └── amap/               # 高德适配器：客户端 + 映射到 location 的端口
+│   ├── admin/                  # 管理员：账号、登录会话、审计查询
+│   ├── spam/                   # 反垃圾规则引擎（无第三方服务、无网络请求）
+│   ├── server/                 # 装配根：app 结构、跨模块适配器、管理命令行
 │   └── platform/               # 跨模块横切能力，不含业务
 │       ├── apperr/             # 全项目共享的错误类别与 ValidationError
 │       ├── audit/              # 审计日志：Event / Recorder / Store
 │       ├── config/             # 环境变量解析与启动校验
-│       ├── cursor/             # 游标分页的编解码（admin / audit 共用）
+│       ├── cursor/             # 游标分页的编解码（评论 / 账号 / 审计共用）
 │       ├── httpkit/            # 路由、中间件、JSON 编解码、错误映射
-│       ├── postgres/           # 连接池、Executor 接口、DSN 脱敏、迁移执行器、约束冲突判定
+│       ├── postgres/           # 连接池、Executor 接口、DSN 脱敏、迁移执行器
 │       │   └── postgrestest/   # 集成测试连开发库 + 事务回滚的助手（只被测试引用）
 │       ├── idempotency/        # 幂等键存储（表在 database/migrations）
-│       ├── mail/               # 通知邮件：SMTP 客户端、设置行（表在 database/migrations）、异步队列
+│       ├── mail/               # 通知邮件：SMTP 客户端、设置行、异步队列
 │       └── id/                 # 加密随机标识符
 ├── api/openapi.yaml            # API 契约
 ├── .env.example                # 全部环境变量与默认值（复制成 .env 即用）
-├── docs/                       # 项目结构与工作约定
+├── docs/                       # 工作约定与目录树（本机笔记，不进 git）
 ├── mise.toml                   # 工具链（Go / air / golangci-lint）与任务
 └── .golangci.yml               # 静态检查配置
 ```
@@ -139,10 +123,12 @@ curl -X PATCH http://localhost:8080/api/v1/comments/<id>/status \
 ### 模块边界与依赖方向
 
 ```
-cmd ──┬──▶ comment ──┬──┐
-      ├──▶ count ────┴──┴──▶ platform ──▶ platform/httpkit ──▶ platform/apperr
-      └──▶ admin ────┬──▶ platform/audit
-                     └──▶ platform/cursor
+cmd/server ──▶ internal/server（装配根）──▶ 领域模块 ──▶ platform
+                                          ├── comment ─┐
+                                          ├── like     │
+                                          ├── count    ┼──▶ platform/httpkit ──▶ platform/apperr
+                                          ├── location ┤
+                                          └── admin ───┘
 ```
 
 - 模块内：`handler → service → entity`，`repo` 实现 `port.go` 里的接口，`service` 只依赖接口。
@@ -153,11 +139,12 @@ cmd ──┬──▶ comment ──┬──┐
 
 ### 关于单包模块
 
-当前每个模块是一个 Go 包，层次边界靠文件命名与评审守，**编译器不强制**。出现下列任一情况时，按 `docs/go-rule.md` 2.3 升级为子包（`comment/entity`、`comment/service` …）：
+当前每个模块是一个 Go 包，层次边界靠文件命名与评审守，**编译器不强制**。判断标准只有两条：
 
-- 模块内文件超过 15 个，或单文件超过 400 行
-- 出现第二组适配器（gRPC、消息消费、CLI）
+- **单文件不超过 1000 行**（含注释，不含测试文件）
 - 想单独测试某一层，却不得不构造整个模块
+
+任一条件不满足时拆子包（`comment/entity`、`comment/service` …）：切口按职责找，不按行数硬切。行数是提醒，不是目标。
 
 ## API
 
@@ -191,7 +178,7 @@ cmd ──┬──▶ comment ──┬──┐
 | `DELETE` | `/api/v1/admin/accounts/{id}/sessions/{sessionId}` | 踢掉某个会话 |
 | `GET`  | `/api/v1/admin/audit-logs` | 审计日志，游标分页，可按 `action` / `actorId` 过滤 |
 
-完整契约见 `api/openapi.yaml`。协议层的约定（与 `docs/前后端 API 通信规范.md` 对齐）：
+完整契约见 `api/openapi.yaml`。协议层的约定：
 
 - 新评论默认 `pending`，需审核后才进入公开列表（`?status=approved` 默认行为）；没有审核入口时它们永远不会公开，所以 `ADMIN_TOKEN` 是这套评论能不能用的开关。
 - 未审核的评论在 `GET /comments/{id}` 上也当作不存在（404），避免猜 ID 读到待审内容。
@@ -237,7 +224,7 @@ cmd ──┬──▶ comment ──┬──┐
 密码：pavoadmin123
 ```
 
-登录页会直接显示这组初始凭据，直到密码被修改。它只出现在开发环境：生产不预置该账号、不保存明文、也不在登录页显示。这个账号被删除后，下次以开发环境启动会重新创建。
+开发环境（`APP_ENV=development`）启动时会自动确保默认管理员存在，账号 `admin`、密码 `pavoadmin123`；启动日志里会警告一次。它只出现在开发环境：生产不预置该账号、不保存明文。这个账号被删除后，下次以开发环境启动会重新创建。
 
 生产/正式环境请用下面的命令创建，密码不会进环境变量：
 
@@ -287,7 +274,7 @@ cmd ──┬──▶ comment ──┬──┐
 | `SPAM_FLOOD_COUNT` / `SPAM_FLOOD_WINDOW` | `10` / `30s` | **必杀闸门**：同一 IP 在这个窗口内到这么多条，直接判垃圾（100 分），不看其它证据 |
 | `SPAM_MAX_PER_EMAIL` | `3` | `SPAM_WINDOW` 内同一邮箱超过这个条数开始计分（软信号，不单独定案） |
 | `SPAM_LEXICON_FILE` | 空 | 外部词库路径。留空用编译进二进制的 `internal/spam/lexicon.txt`；指向外部文件时启动读一次，改完重启生效 |
-| `MAIL_HOST` / `MAIL_PORT` / `MAIL_TLS` | 空 / `587` / `auto` | **只用于首次导入**：邮件设置存在 `mail_settings` 表里、由 `/admin/mail` 编辑；这组环境变量仅在表里还没有那一行时被写入一次。`MAIL_ENABLED` 已废弃（没有总开关了） |
+| `MAIL_HOST` / `MAIL_PORT` / `MAIL_TLS` | 空 / `587` / `auto` | **只用于首次导入**：邮件设置存在 `mail_settings` 表里，这张表是之后唯一的事实来源；这组环境变量仅在表里还没有那一行时被写入一次。`MAIL_ENABLED` 已废弃（没有总开关了） |
 | `MAIL_USERNAME` / `MAIL_PASSWORD` | 空 | 同上，仅首次导入。明文连接下 `PlainAuth` 只对 localhost 生效 |
 | `MAIL_FROM` / `MAIL_FROM_NAME` | 空 / `SITE_NAME` | 同上，仅首次导入。发件人邮箱与显示名 |
 | `MAIL_ADMIN` | 空 | 同上，仅首次导入。管理员收件邮箱，多个用逗号分隔 |
@@ -301,17 +288,6 @@ cmd ──┬──▶ comment ──┬──┐
 | `LOCATION_FALLBACK_TO_SERVER_IP` | development 下 `true`，其他环境 `false` | 来源 IP 是私网/回环时，改问「这台服务器在哪」。本地开发和服务器同机，浏览器永远从 `127.0.0.1` 过来，不开这个就永远看不到卡片；生产环境关掉，因为「服务器的城市」不是对这个读者的答案 |
 | `LOCATION_CACHE_TTL` | `12h` | 同一个 IP 的结果在内存里复用多久（高德是按次计费，这个值是配额开关，不是正确性开关） |
 | `LOCATION_TIMEOUT` | `3s` | 单次高德请求的超时 |
-
-### 批量操作
-
-评论管理与最近活动都有批量入口（`POST /admin/comments/bulk`、`POST /admin/audit/bulk`）：
-
-- 复选框带 `data-bulk-id`，提交时由 `app.js` 收集成本表单里的 hidden `ids`；不用 HTML5 的 `form="..."` 关联（浏览器表现不稳定），也不用嵌套表单（无效 HTML）。
-- 每个动作是一个按钮（`name="action"`），点一次就提交；删除按钮带二次确认。评论侧支持 通过 / 拒绝 / 标记垃圾 / 删除（含回复）。
-- 一次最多 100 条（`comment.MaxBulkIDs` / `admin.maxAuditDeleteIDs`），与一页的容量一致。
-- 批量审核只对**状态真正发生变化**的评论发通知：重复点「通过」不会反复给作者发信。
-- 审计只记一条 `comment.bulk.<action>`，detail 里同时记 `requested` 与 `affected`：审计要能回答「点了多少、实际改了多少」。
-- 活动记录的删除**本身也写审计**（`audit.delete`，detail 同样是 requested/affected）：把日志删短这件事，日志里得留得下痕迹。它只用于清掉误记的条目，不是保留策略——保留策略见待办。
 
 ### 反垃圾
 
@@ -330,14 +306,14 @@ cmd ──┬──▶ comment ──┬──┐
 
 ### 邮件通知
 
-- **站长令牌**：`/admin/mail`（邮箱管理）里可以随机生成或自定义一串密钥，存 `mail_settings.owner_key`；**这一列有数据库默认值，新库天然就有一串令牌，不存在「空令牌就只认邮箱」的降级路径**。前端用站长邮箱评论时会提示输入，对了才落成「站长评论」；不对就 422 拒掉（字段 `ownerKey`），按普通访客也无从冒充。判定在创建时完成并写进 `comments.author_is_owner`，之后不再按邮箱现算——邮箱是人人可填的字段。
-- **SMTP 配置在后台编辑**：服务器地址、端口、加密方式、用户名、密码/授权码、发件邮箱与名称、管理员收件邮箱（可多个）都存在 `mail_settings` 的单行里，页面保存即生效——`SettingsSender` 每条消息前读一次配置，改端口或换密码不需要重启。
-- **环境变量只负责首次导入**：库里还没有那一行时，`MAIL_*` 会被写进去一次；之后页面就是唯一事实来源，避免部署脚本里的旧密码悄悄覆盖后台刚改的值。
-- **密码只写不读**：页面永远拿不到已保存的密码，留空即「不修改」；审计只记 `passwordChanged: true`，不记值。
-- **邮件模板可在后台粘贴整段 HTML**（`mail_settings.template_admin` / `template_reply`）：留空用内置模板，填了整封 HTML 就换成你的。变量用 `{{siteName}} {{postSlug}} {{postURL}} {{authorName}} {{authorEmail}} {{parentAuthor}} {{body}} {{consoleURL}} {{time}}`，做的是**字符串替换**（不是 `html/template` 解析，避免模板里的 `{{` 误伤），值一律先 HTML 转义；未知变量原样保留，写错能看见。纯文本部分仍用内置文案，给不显示 HTML 的客户端兜底。
-- **免审核开关默认关闭**：`/admin/comments` 顶部一个开关，打开后新评论直接以 `approved` 落库（当次请求立刻发通知）。它只取消人工步骤，**不会关掉反垃圾**：先过过滤器，判为垃圾照样进垃圾箱。存在 `admin_settings.comment.auto_approve`，改完下一次提交即生效。
-- **两个通知开关，默认都开**：新评论提醒管理员（发到收件邮箱列表）、回复提醒被回复者。没有总开关——取消勾选就是关掉那一类邮件。评论**通过审核**那刻才发信，待审和拒收不发。
-- **测试发信是同步的**：走已保存的设置真连一次，失败直接把错误显示在页面上，而不是塞进队列报个「已发送」。
+- **站长令牌**：`mail_settings.owner_key` 存一串密钥，**这一列有数据库默认值，新库天然就有一串令牌，不存在「空令牌就只认邮箱」的降级路径**。前端用站长邮箱评论时会提示输入，对了才落成「站长评论」；不对就 422 拒掉（字段 `ownerKey`），按普通访客也无从冒充。判定在创建时完成并写进 `comments.author_is_owner`，之后不再按邮箱现算——邮箱是人人可填的字段。**轮换令牌目前没有 HTTP 接口，只能直接改这一行**（`Store.Save` 已就绪，等设置接口）。
+- **SMTP 配置存在 `mail_settings` 的单行里**：服务器地址、端口、加密方式、用户名、密码/授权码、发件邮箱与名称、管理员收件邮箱（可多个）、两个模板都在这一行。`SettingsSender` 每条消息前读一次配置，所以改行即生效、不需要重启；**但写入目前没有 HTTP 接口**，见下面的「未接线的写入口」。
+- **环境变量只负责首次导入**：库里还没有那一行时，`MAIL_*` 会被写进去一次；之后**库里的那一行就是唯一事实来源**，避免部署脚本里的旧密码悄悄覆盖后台刚改的值。
+- **密码只写不读**：任何读路径都不回传已保存的密码，改设置时留空即「不修改」；审计只记 `passwordChanged: true`，不记值。
+- **邮件模板是整段 HTML**（`mail_settings.template_admin` / `template_reply`）：留空用内置模板，填了整封 HTML 就换成你的。变量用 `{{siteName}} {{postSlug}} {{postURL}} {{authorName}} {{authorEmail}} {{parentAuthor}} {{body}} {{time}}`，做的是**字符串替换**（不是 `html/template` 解析，避免模板里的 `{{` 误伤），值一律先 HTML 转义；未知变量原样保留，写错能看见。纯文本部分仍用内置文案，给不显示 HTML 的客户端兜底。
+- **免审核开关默认关闭**：`admin_settings.comment.auto_approve`，打开后新评论直接以 `approved` 落库（当次请求立刻发通知）。它只取消人工步骤，**不会关掉反垃圾**：先过过滤器，判为垃圾照样进垃圾箱。读路径已接线（每次提交前读一次），**写路径暂无 HTTP 接口**。
+- **两个通知开关，默认都开**：新评论提醒管理员（发到收件邮箱列表）、回复提醒被回复者。没有总开关——关掉就是清空那一类收件人或模板。评论**通过审核**那刻才发信，待审和拒收不发。
+- **没有测试发信入口**：控制台时代有一次同步发信按钮，随页面一起删掉了；要验证 SMTP 就直接发一条评论并审核通过。
 - 自己回复自己、或父评论没留邮箱时跳过；每封邮件都带文章链接。
 - 发送是**异步队列**（`internal/platform/mail`，容量 256）：入队不阻塞请求，队列满就丢弃并记 warning；进程退出时最多等 5 秒把队列发完。SMTP 有连接/写超时，邮件服务器挂住不会拖住评论接口。
 
@@ -365,23 +341,23 @@ cmd ──┬──▶ comment ──┬──┐
 - `admin_sessions.token_hash` 是唯一索引，也是每次鉴权的唯一一次查询；库里不存明文 token，所以数据库被拖走也不能拿来当会话用。
 - `admin_accounts.username` 有 `CHECK` 钉住小写与字符集，另有唯一索引：服务层的校验被脚本绕过时，数据库仍然拒绝第二个同名账号。`password_hash` 的 `CHECK` 只校验编码形状，不校验内容——内容由 PBKDF2 保证。
 - `expires_at` 是绝对时间，配一条 `CHECK (expires_at > created_at)`；启动时按 `expires_at` 清一次过期会话。已撤销的行留到过期才删，因为审计日志还要能点名是哪个会话做的操作。
-- `audit_logs` 只追加、不修改：`actor_id` 故意**不建外键**（账号删了，历史还要能读），`actor_name` 存当时的用户名快照，`detail` 用 `jsonb` 以便 `detail->>'status'` 这类查询。三个索引分别服务「全量倒序」「按 action 过滤」「按 actor 过滤」。批量删除通过 API 完成（误记清理），每次删除都追加一条 `audit.delete`。
+- `audit_logs` 只追加、不修改：`actor_id` 故意**不建外键**（账号删了，历史还要能读），`actor_name` 存当时的用户名快照，`detail` 用 `jsonb` 以便 `detail->>'status'` 这类查询。三个索引分别服务「全量倒序」「按 action 过滤」「按 actor 过滤」。目前**没有删除路径**：误记清理随控制台一起移除了，保留策略见待办。
 - 审计写入是尽力而为：写失败只记一条 warning，不让「审计表满了」把审核动作变成 500。
-- `admin_accounts.initial_password` 是唯一保存明文密码的地方，用途只有一个：开发环境的登录页展示初始凭据。账号自己改密会把它清空，管理员重置会写入新值；**只有开发环境会写它**（`WithPlaintextInitialPassword`），生产始终为 NULL。它是登记在案的安全取舍：在那段时间里，任何能打开登录页或读到库的人都能拿到这个密码。
+- `admin_accounts.password_is_initial` / `initial_password` 只在开发环境写：前者标记「还在用初始密码」，后者是那串明文，唯一用途是让本地开发者知道该登什么。账号自己改密会清空明文并把标记置 false，管理员重置会写入新值；**生产环境两列都不写**（`WithPlaintextInitialPassword`）。这是登记在案的安全取舍：在那段时间里，任何能读到库的人都能拿到这个密码。
 
-应用与迁移**应当是两个角色**：迁移要 DDL，应用只要 DML。`database/roles.sql` 里有幂等的建角色与授权脚本（`psql -v app_password=… -f database/roles.sql`），需要时执行。目前开发环境仍是 `postgres` 超级用户，属于登记在案的偏离（见下）。
+应用与迁移**应当是两个角色**：迁移要 DDL，应用只要 DML。`database/roles.sql` 里有幂等的建角色与授权脚本（`psql -v app_password=… -f database/roles.sql`），需要时执行。目前开发环境用 `Pavo` 角色（非超级用户，同时是库与 schema 的 owner），属于登记在案的偏离（见下）。
 
 #### 有意保留的偏离
 
-按 `docs/PostgreSQL规范.md` 核对过，下面几处**不打算改**，理由记在这里：
+对照通用 PostgreSQL 规范核对过，下面几处**不打算改**，理由记在这里：
 
 | 规范条目 | 本项目的做法 | 理由 |
 |---|---|---|
-| 3.3 对外 id 与内部主键分开 | `comments.id` 直接用 32 位随机 hex 当主键 | 它本来就是对外 id，评论没有第二个查询键；加 `bigint` 主键 + `public_id` 要多一列、多一次转换，在这个数据量上换不来任何东西 |
-| 3.4 自然键做 `UNIQUE` 不做主键 | `site_visitors.visitor_id`、`post_views.slug` 当主键 | 这两张表的「身份」就是那个值，没有其他属性；主键就是「唯一 + 非空」的强化版 |
-| 2.2 id 用 `bigint` | `site_counters.id` 是 `smallint`，恒等于 1 | 单行哨兵，`CHECK (id = 1)` 已经钉死，宽度没有意义 |
-| 1.4 每张业务表都要 `created_at` | `site_visitors` 用 `first_seen` | 语义更准（它记的就是「第一次见到这个访客」），改名不会让任何查询更好读 |
-| 12.1 应用账号最小权限 | 开发环境用 `Pavo` 角色（非超级用户，库与 schema 的 owner） | 部署侧决策（生产用哪个角色、密码怎么管）；最小权限脚本已备好，见 `database/roles.sql` |
+| 对外 id 与内部主键分开 | `comments.id` 直接用 32 位随机 hex 当主键 | 它本来就是对外 id，评论没有第二个查询键；加 `bigint` 主键 + `public_id` 要多一列、多一次转换，在这个数据量上换不来任何东西 |
+| 自然键做 `UNIQUE` 不做主键 | `site_visitors.visitor_id`、`post_views.slug` 当主键 | 这两张表的「身份」就是那个值，没有其他属性；主键就是「唯一 + 非空」的强化版 |
+| id 用 `bigint` | `site_counters.id` 是 `smallint`，恒等于 1 | 单行哨兵，`CHECK (id = 1)` 已经钉死，宽度没有意义 |
+| 每张业务表都要 `created_at` | `site_visitors` 用 `first_seen` | 语义更准（它记的就是「第一次见到这个访客」），改名不会让任何查询更好读 |
+| 应用账号最小权限 | 开发环境用 `Pavo` 角色（非超级用户，库与 schema 的 owner） | 部署侧决策（生产用哪个角色、密码怎么管）；最小权限脚本已备好，见 `database/roles.sql` |
 
 ## 开发
 
@@ -411,42 +387,42 @@ DATABASE_URL='postgres://Pavo:secret@127.0.0.1:5432/pavo?sslmode=disable' mise r
 - 迁移执行器的两个用例绕不开 DDL，所以它们在开发库里建 `migrate_probe` / `migrate_broken` 这类探针表，`t.Cleanup` 负责删掉。
 - 多个包会并行跑迁移，`database.Migrate` 内部用 `pg_advisory_lock` 串行化，避免两个会话同时建 `schema_migrations` 撞系统目录。
 
-当前覆盖率：`admin` 76.6%、`comment` 90.7%、`count` 93.8%、`audit` 84.2%、`cursor` 100%、`config` 94.6%、`httpkit` 82.7%、`postgres` 77.2%、`idempotency` 71.4%、`id` 80%。
+覆盖率以 `mise run cover` 的当次结果为准（`coverage.html`）；随代码变化的数字不写死在文档里。
 
 > Windows 下 `go test -race ./...` 需要 cgo（安装 gcc，如 MinGW）；无 gcc 时用 `mise run test`。
-> 这条限制已登记在下方「规范例外」中。
 
 ## 开发规范
 
-工程约定以 `docs/go-rule.md` 为准，本仓库已落地的部分：
+工程约定以 `docs/最高指示.md` 为准（不为了功能而功能、命名清晰、默认不写测试），本仓库已落地的部分：
 
-- 按领域模块组织（2.1–2.4），单包模式下层次靠文件纪律（2.3）
-- 错误分类哨兵集中在 `platform/apperr`（10.1、10.8），逐层 `%w` 包装，`errors.Is/As` 判断
-- 接口在消费方定义（4.1）：`port.go` 与 `service.go` 同包
-- 请求体读取与解码统一走 `platform/httpkit.ReadBody` / `DecodeJSON`（18.3）：体积上限、`Content-Type` 校验、忽略未知字段、拒尾随数据，模块不再各写一份
-- 构造函数 fail fast + functional options（9.2）；时钟、随机源、日志器全部可注入（16）
-- `context` 首参贯穿阻塞操作（11）；HTTP 服务端显式超时 + 优雅停机（18.5）
-- 认证与授权：不透明会话 token + 摘要存储（可撤销），登录失败不区分原因；特权操作写审计，审计表只追加、容忍写入失败，删记录也留痕
-- 库表、索引、事务与迁移按 `docs/PostgreSQL规范.md`：`timestamptz` / `text` + `CHECK` / 外键列手工建索引 / 迁移一文件一事务且带 `lock_timeout`
+- 按领域模块组织，单包模式下层次靠文件纪律（`entity` / `port` / `service` / `repo_postgres` / `handler_http` / `payload`）
+- 错误分类哨兵集中在 `platform/apperr`，逐层 `%w` 包装，`errors.Is/As` 判断
+- 接口在消费方定义：`port.go` 与 `service.go` 同包
+- 请求体读取与解码统一走 `platform/httpkit.ReadBody` / `DecodeJSON`：体积上限、`Content-Type` 校验、忽略未知字段、拒尾随数据，模块不再各写一份
+- 构造函数 fail fast + functional options；时钟、随机源、日志器全部可注入
+- `context` 首参贯穿阻塞操作；HTTP 服务端显式超时 + 优雅停机
+- 认证与授权：不透明会话 token + 摘要存储（可撤销），登录失败不区分原因；特权操作写审计，审计表只追加、容忍写入失败
+- 游标分页只有一份实现（`platform/cursor`），评论、账号、审计共用；时间一律 `timestamptz`，读出即 UTC，写入截到微秒
+- 外键列手工建索引（PG 只给 PK/UNIQUE 建）；迁移一文件一事务且带 `lock_timeout`，因此不用 `CREATE INDEX CONCURRENTLY`
 
 ### 规范例外
 
-按 `docs/go-rule.md` 27 节「本项目的例外」登记：
+每条偏离通用 REST/Go 惯例的做法都在这里登记，理由与复核条件一并写下：
 
 | 违反的条目 | 本项目做法 | 理由 | 代价与缓解 | 复核时间 |
 |---|---|---|---|---|
-| 12.4 提交前跑 `-race` | 本地无法执行，依赖 CI | 本机无 gcc，`-race` 需要 cgo | 反馈延迟到流水线；PR 合并前必须等 `-race` 结果 | 换开发机时复核 |
-| 18.6 `POST` 创建返回 201 + `Location` | `POST /api/v1/count/site/visits` 返回 200 + 最新计数 | 一次访问是计数器递增，没有可寻址资源，`Location` 无处可指 | 客户端不能按 REST 惯例假定拿到资源地址；契约里写明 200 的语义 | 引入带 ID 的持久访问记录时复核 |
-| 3.4 重复 `DELETE` 用 404 | `DELETE /api/v1/posts/{slug}/likes/{visitorId}` 幂等，重复删除仍返回 200 + 最新计数 | 点赞按钮是开关，「本来就没赞」是调用方想要的状态而不是失败；返回 404 会让超时后的重试看起来像出错，且拿不到权威计数 | 客户端不能靠 404 判断「赞是否存在」；契约里写明 200 的含义 | 点赞改成可撤销的资源（带 id 与历史）时复核 |
+| 提交前跑 `-race` | 本地无法执行，依赖 CI | 本机无 gcc，`-race` 需要 cgo | 反馈延迟到流水线；PR 合并前必须等 `-race` 结果 | 换开发机时复核 |
+| `POST` 创建返回 201 + `Location` | `POST /api/v1/count/site/visits` 返回 200 + 最新计数 | 一次访问是计数器递增，没有可寻址资源，`Location` 无处可指 | 客户端不能按 REST 惯例假定拿到资源地址；契约里写明 200 的语义 | 引入带 ID 的持久访问记录时复核 |
+| 重复 `DELETE` 用 404 | `DELETE /api/v1/posts/{slug}/likes/{visitorId}` 幂等，重复删除仍返回 200 + 最新计数 | 点赞按钮是开关，「本来就没赞」是调用方想要的状态而不是失败；返回 404 会让超时后的重试看起来像出错，且拿不到权威计数 | 客户端不能靠 404 判断「赞是否存在」；契约里写明 200 的含义 | 点赞改成可撤销的资源（带 id 与历史）时复核 |
 
 ## 待办
 
 - [ ] 文章模块（`internal/post`）：实体、CRUD、slug 路由；slug 校验随之从 `comment`、`count` 收拢
+- [ ] **设置写接口**：邮件设置（`mail.Store.Save`）、站长令牌、免审核开关（`admin.SetCommentPolicy`）目前只有读路径或数据库行，没有 HTTP 写入口——控制台移除后留下的空档。三个写方法都在，缺的是 `PATCH /api/v1/admin/mail-settings` 与 `PATCH /api/v1/admin/comment-policy` 两条路由
+- [ ] 批量审核 / 批量删除：随控制台一起删除，服务层已无入口。新前端要批量操作时按原语义加 `POST /api/v1/comments/bulk`（git 历史里有实现与测试）
 - [ ] 访客去重表需要清理策略：`site_visitors` 只增不减，长期运行要按天归档或加 TTL
-- [ ] 审核辅助：待审列表分页
 - [ ] 限流：发评论、读计数、**管理员登录**都还没有速率限制，公开接口可能被刷（要按端点分级，且计数在多实例下需要共享存储；进程内桶只会在单实例时看起来有效）
 - [ ] 幂等键的清理目前只在启动时 `Prune` 一次，长期运行应改成定时任务（`idempotency_keys` 只增不减）
-- [ ] 管理员会话清理同样只在启动时跑一次；审计日志 `audit_logs` 还没有保留策略（目前只能通过 API 手动删除）
+- [ ] 管理员会话清理同样只在启动时跑一次；审计日志 `audit_logs` 还没有保留策略（只追加，无删除路径）
 - [ ] 多角色 RBAC：现在刻意是**单角色**——每个管理员都能审核、管账号、读审计，靠「不能动自己 / 不能动最后一个」兜底。需要分级时再加角色与权限点
 - [ ] `/readyz` 目前只看进程存活，应加一次数据库 ping
-- [ ] 已有三个领域模块，`comment`、`count`、`admin` 按 2.3 评估是否拆子包

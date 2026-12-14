@@ -13,10 +13,10 @@ import (
 
 // The development default administrator.
 //
-// These are deliberately obvious credentials for a local console: the account is
-// created only when APP_ENV is development, and the login page shows them until
-// the password is changed. Production never seeds this account and never stores
-// the plaintext (see admin.WithPlaintextInitialPassword).
+// These are deliberately obvious credentials for a local database: the account
+// is created only when APP_ENV is development, and every start says so until the
+// password is changed. Production never seeds this account and never stores the
+// plaintext (see admin.WithPlaintextInitialPassword).
 const (
 	developmentAdminUsername = "admin"
 	developmentAdminPassword = "pavoadmin123"
@@ -49,7 +49,7 @@ func seedDevelopmentAdmin(ctx context.Context, svc *admin.Service, logger *slog.
 		return fmt.Errorf("create default administrator: %w", err)
 	}
 
-	logger.Warn("created the development default administrator; change the password before exposing the console",
+	logger.Warn("created the development default administrator; change its password before exposing this server",
 		slog.String("username", developmentAdminUsername),
 	)
 	return nil
