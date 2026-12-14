@@ -56,16 +56,7 @@ const (
 	actionPasswordChange = "account.password_change"
 	actionSessionRevoke  = "session.revoke"
 	actionBootstrap      = "account.bootstrap"
-	// actionAuditDelete records the removal of trail rows. It is written after
-	// the delete, so the trail stays a record of what happened rather than
-	// silently getting shorter.
-	actionAuditDelete = "audit.delete"
 )
-
-// maxAuditDeleteIDs bounds one purge, matching the comment queue's batch limit:
-// a selection larger than this is a mistake or an attempt to empty the table
-// through a form, and both deserve no more than a refusal.
-const maxAuditDeleteIDs = 100
 
 // Service holds the administrator use cases.
 type Service struct {
@@ -839,53 +830,6 @@ func (s *Service) ListAuditLogs(ctx context.Context, q audit.Query) ([]*audit.En
 		return nil, "", fmt.Errorf("list audit log: %w", err)
 	}
 	return entries, next, nil
-}
-
-// DeleteAuditLogs removes entries from the trail and reports how many went.
-//
-// The trail is append-only in normal operation, so this is not a retention
-// tool: it exists for rows that should never have been written (a mis-click
-// recorded under the wrong identity, a probe left behind by a smoke test). The
-// removal is recorded as its own entry, so shortening the trail still leaves a
-// trace of who shortened it.
-func (s *Service) DeleteAuditLogs(ctx context.Context, ids []string, actor audit.Actor) (int, error) {
-	if s.auditStore == nil {
-		return 0, apperr.ErrUnavailable
-	}
-
-	unique := make([]string, 0, len(ids))
-	seen := make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		id = strings.TrimSpace(id)
-		if id == "" {
-			continue
-		}
-		if _, duplicate := seen[id]; duplicate {
-			continue
-		}
-		seen[id] = struct{}{}
-		unique = append(unique, id)
-	}
-	if len(unique) == 0 {
-		return 0, &apperr.ValidationError{Field: "ids", Code: apperr.FieldRequired, Message: "is required"}
-	}
-	if len(unique) > maxAuditDeleteIDs {
-		return 0, &apperr.ValidationError{
-			Field:   "ids",
-			Code:    apperr.FieldOutOfRange,
-			Message: fmt.Sprintf("must hold at most %d identifiers", maxAuditDeleteIDs),
-		}
-	}
-
-	removed, err := s.auditStore.Delete(ctx, unique)
-	if err != nil {
-		return 0, fmt.Errorf("delete audit entries: %w", err)
-	}
-	s.record(ctx, actor, actionAuditDelete, "audit_log", "", map[string]any{
-		"requested": len(unique),
-		"affected":  removed,
-	})
-	return removed, nil
 }
 
 // PruneExpiredSessions deletes sessions that expired before now, so the table

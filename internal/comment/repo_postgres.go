@@ -346,68 +346,6 @@ func (r *PostgresRepository) UpdateStatus(ctx context.Context, commentID string,
 	return c, nil
 }
 
-// UpdateStatusMany applies one status to several comments in one statement.
-//
-// Missing IDs are not an error: the caller is an operator working through a
-// queue, and a row deleted by somebody else since the page rendered is a normal
-// race, not a failed request. The count says how many rows actually changed.
-func (r *PostgresRepository) UpdateStatusMany(ctx context.Context, commentIDs []string, status Status, at time.Time) (int, error) {
-	if len(commentIDs) == 0 {
-		return 0, nil
-	}
-	placeholders, args := idPlaceholders(commentIDs)
-	args = append(args, string(status), at.UTC())
-
-	query := `UPDATE comments SET status = $` + fmt.Sprint(len(commentIDs)+1) +
-		`, updated_at = $` + fmt.Sprint(len(commentIDs)+2) +
-		` WHERE id IN (` + placeholders + `)`
-
-	result, err := r.db.ExecContext(ctx, query, args...)
-	if err != nil {
-		return 0, fmt.Errorf("update %d comments: %w", len(commentIDs), err)
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("update %d comments: %w", len(commentIDs), err)
-	}
-	return int(affected), nil
-}
-
-// DeleteMany removes several comments and, through the foreign key, their
-// replies. The count is the number of named rows that existed.
-func (r *PostgresRepository) DeleteMany(ctx context.Context, commentIDs []string) (int, error) {
-	if len(commentIDs) == 0 {
-		return 0, nil
-	}
-	placeholders, args := idPlaceholders(commentIDs)
-
-	result, err := r.db.ExecContext(ctx,
-		`DELETE FROM comments WHERE id IN (`+placeholders+`)`, args...)
-	if err != nil {
-		return 0, fmt.Errorf("delete %d comments: %w", len(commentIDs), err)
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("delete %d comments: %w", len(commentIDs), err)
-	}
-	return int(affected), nil
-}
-
-// idPlaceholders numbers the IDs from $1 and returns the argument slice that
-// matches, so a caller can append its own parameters afterwards.
-//
-// The IDs travel as parameters like every other user value; only the count of
-// placeholders is interpolated, and that count is bounded by the service.
-func idPlaceholders(ids []string) (string, []any) {
-	args := make([]any, 0, len(ids))
-	placeholders := make([]string, 0, len(ids))
-	for _, id := range ids {
-		args = append(args, id)
-		placeholders = append(placeholders, fmt.Sprintf("$%d", len(args)))
-	}
-	return strings.Join(placeholders, ", "), args
-}
-
 // Delete removes the comment and every reply beneath it.
 func (r *PostgresRepository) Delete(ctx context.Context, commentID string) error {
 	result, err := r.db.ExecContext(ctx, `DELETE FROM comments WHERE id = $1`, commentID)

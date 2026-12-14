@@ -189,48 +189,6 @@ func matchesKeyword(c *comment.Comment, keyword string) bool {
 	return false
 }
 
-// UpdateStatusMany and DeleteMany mirror the SQL adapter's batch semantics: a
-// missing ID is skipped, not an error.
-func (r *memoryRepository) UpdateStatusMany(ctx context.Context, commentIDs []string, status comment.Status, at time.Time) (int, error) {
-	if err := ctx.Err(); err != nil {
-		return 0, err
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	affected := 0
-	for _, id := range commentIDs {
-		c, ok := r.byID[id]
-		if !ok {
-			continue
-		}
-		updated := c.Clone()
-		updated.Status = status
-		updated.UpdatedAt = at
-		r.byID[id] = updated
-		affected++
-	}
-	return affected, nil
-}
-
-func (r *memoryRepository) DeleteMany(ctx context.Context, commentIDs []string) (int, error) {
-	if err := ctx.Err(); err != nil {
-		return 0, err
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	affected := 0
-	for _, id := range commentIDs {
-		if _, ok := r.byID[id]; !ok {
-			continue
-		}
-		cascadeDelete(r.byID, id)
-		affected++
-	}
-	return affected, nil
-}
-
 func (r *memoryRepository) CountSince(ctx context.Context, since time.Time) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err

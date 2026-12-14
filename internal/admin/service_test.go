@@ -644,60 +644,6 @@ func TestAuditTrailListing(t *testing.T) {
 	}
 }
 
-func TestDeleteAuditLogs(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	env := newTestEnv(t)
-	ada := env.mustCreate(t, "ada")
-
-	if _, _, _, err := env.svc.Login(ctx, LoginInput{Username: "ada", Password: testPassword}); err != nil {
-		t.Fatalf("Login() error = %v", err)
-	}
-	entries, _, err := env.svc.ListAuditLogs(ctx, audit.Query{Limit: 10, Action: actionLogin})
-	if err != nil {
-		t.Fatalf("ListAuditLogs() error = %v", err)
-	}
-	if len(entries) != 1 {
-		t.Fatalf("login entries = %d, want 1", len(entries))
-	}
-
-	// The same id twice is one row. A double click or a duplicated hidden
-	// field must not turn into "deleted 2" in the trail.
-	removed, err := env.svc.DeleteAuditLogs(ctx, []string{entries[0].ID, entries[0].ID, " "}, actorOf(ada))
-	if err != nil {
-		t.Fatalf("DeleteAuditLogs() error = %v", err)
-	}
-	if removed != 1 {
-		t.Errorf("removed = %d, want 1", removed)
-	}
-	if rest, _, err := env.svc.ListAuditLogs(ctx, audit.Query{Limit: 10, Action: actionLogin}); err != nil {
-		t.Fatalf("ListAuditLogs() after delete error = %v", err)
-	} else if len(rest) != 0 {
-		t.Errorf("login entries after delete = %d, want 0", len(rest))
-	}
-
-	// Shortening the trail is itself an event, with both numbers an auditor
-	// needs: what was asked for and what actually went away.
-	purges := env.trail.eventsByAction(actionAuditDelete)
-	if len(purges) != 1 {
-		t.Fatalf("audit.delete events = %d, want 1", len(purges))
-	}
-	if got := fmt.Sprint(purges[0].Detail["affected"]); got != "1" {
-		t.Errorf("detail.affected = %v, want 1", got)
-	}
-
-	if _, err := env.svc.DeleteAuditLogs(ctx, nil, actorOf(ada)); !errors.Is(err, apperr.ErrInvalid) {
-		t.Errorf("DeleteAuditLogs(nil) error = %v, want a validation error", err)
-	}
-	tooMany := make([]string, maxAuditDeleteIDs+1)
-	for i := range tooMany {
-		tooMany[i] = fmt.Sprintf("audit-%03d", i)
-	}
-	if _, err := env.svc.DeleteAuditLogs(ctx, tooMany, actorOf(ada)); !errors.Is(err, apperr.ErrInvalid) {
-		t.Errorf("DeleteAuditLogs(over limit) error = %v, want a validation error", err)
-	}
-}
-
 func TestInitialCredential(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

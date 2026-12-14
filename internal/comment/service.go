@@ -18,11 +18,6 @@ const (
 	defaultMaxPage  = 100
 )
 
-// MaxBulkIDs caps one batch operation. It matches one console page: an operator
-// selects what they can see, and a larger batch would be a script driven
-// through a UI.
-const MaxBulkIDs = 100
-
 // Service holds the comment use cases.
 type Service struct {
 	repo        Repository
@@ -416,97 +411,6 @@ func (s *Service) SetStatus(ctx context.Context, commentID string, status Status
 		s.notifyApproved(ctx, updated)
 	}
 	return updated, nil
-}
-
-// SetStatusMany applies one moderation decision to a batch.
-//
-// Notifications are sent only for comments that became approved, and a failure
-// to notify never fails the batch: the rows are already stored.
-func (s *Service) SetStatusMany(ctx context.Context, commentIDs []string, status Status) (int, error) {
-	if !status.Valid() {
-		return 0, &apperr.ValidationError{Field: "status", Message: "must be one of " + statusList}
-	}
-	ids, err := cleanIDs(commentIDs)
-	if err != nil {
-		return 0, err
-	}
-
-	// The previous state decides who gets mail: re-approving a comment that was
-	// already visible must not send its author another email. The batch
-	// statement returns a count rather than rows, so the rows are read first —
-	// capped at MaxBulkIDs for exactly this reason.
-	previous := make(map[string]*Comment, len(ids))
-	for _, id := range ids {
-		c, err := s.repo.Get(ctx, id)
-		if err != nil {
-			// A row deleted since the page was rendered is normal; the batch
-			// below simply will not touch it.
-			continue
-		}
-		previous[id] = c
-	}
-
-	affected, err := s.repo.UpdateStatusMany(ctx, ids, status, s.timestamp())
-	if err != nil {
-		return 0, fmt.Errorf("update %d comments: %w", len(ids), err)
-	}
-	s.logger.InfoContext(ctx, "comments status changed in bulk",
-		slog.Int("requested", len(ids)),
-		slog.Int("affected", affected),
-		slog.String("status", string(status)),
-	)
-
-	if status == StatusApproved {
-		for _, id := range ids {
-			c, ok := previous[id]
-			if !ok || c.Status == StatusApproved {
-				continue
-			}
-			c.Status = StatusApproved
-			s.notifyApproved(ctx, c)
-		}
-	}
-	return affected, nil
-}
-
-// DeleteMany removes a batch of comments, each with its replies.
-func (s *Service) DeleteMany(ctx context.Context, commentIDs []string) (int, error) {
-	ids, err := cleanIDs(commentIDs)
-	if err != nil {
-		return 0, err
-	}
-	affected, err := s.repo.DeleteMany(ctx, ids)
-	if err != nil {
-		return 0, fmt.Errorf("delete %d comments: %w", len(ids), err)
-	}
-	s.logger.InfoContext(ctx, "comments deleted in bulk",
-		slog.Int("requested", len(ids)), slog.Int("affected", affected))
-	return affected, nil
-}
-
-// cleanIDs trims, validates, deduplicates and caps a batch of comment IDs.
-func cleanIDs(commentIDs []string) ([]string, error) {
-	seen := make(map[string]struct{}, len(commentIDs))
-	cleaned := make([]string, 0, len(commentIDs))
-	for _, raw := range commentIDs {
-		id := strings.TrimSpace(raw)
-		if id == "" {
-			continue
-		}
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		cleaned = append(cleaned, id)
-	}
-	if len(cleaned) == 0 {
-		return nil, &apperr.ValidationError{Field: "ids", Message: "must name at least one comment"}
-	}
-	if len(cleaned) > MaxBulkIDs {
-		return nil, &apperr.ValidationError{Field: "ids",
-			Message: fmt.Sprintf("must not name more than %d comments", MaxBulkIDs)}
-	}
-	return cleaned, nil
 }
 
 // notifyApproved tells the notifier about a comment that just became visible.

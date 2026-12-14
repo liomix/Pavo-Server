@@ -72,8 +72,8 @@ type Repository interface {
 	DeleteExpiredSessions(ctx context.Context, before time.Time) (int64, error)
 }
 
-// AuditStore is the console's access to the operator trail: newest-first pages,
-// plus removing rows that should never have been written.
+// AuditStore is read access to the operator trail: newest-first pages of what
+// privileged actions happened.
 //
 // It is a separate port from audit.Recorder because the two are configured
 // separately: a deployment can record without exposing a reader, and a test can
@@ -81,8 +81,4 @@ type Repository interface {
 // *audit.Store implements both.
 type AuditStore interface {
 	List(ctx context.Context, q audit.Query) ([]*audit.Entry, string, error)
-	// Delete removes the named entries and reports how many rows went away.
-	// An id that no longer exists is not an error: a page rendered before
-	// someone else's purge is a normal thing to submit.
-	Delete(ctx context.Context, ids []string) (int, error)
 }

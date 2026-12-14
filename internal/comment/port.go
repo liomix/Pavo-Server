@@ -42,14 +42,6 @@ type Repository interface {
 	// returning the comment as stored. It returns an error wrapping
 	// apperr.ErrNotFound when the comment does not exist.
 	UpdateStatus(ctx context.Context, commentID string, status Status, at time.Time) (*Comment, error)
-	// UpdateStatusMany applies one status to several comments and reports how
-	// many rows changed. IDs that no longer exist are skipped rather than
-	// failing the batch: an operator working through a queue may well be
-	// looking at a page that is a minute old.
-	UpdateStatusMany(ctx context.Context, commentIDs []string, status Status, at time.Time) (int, error)
-	// DeleteMany removes several comments, each with its replies. The count is
-	// the number of named comments that existed.
-	DeleteMany(ctx context.Context, commentIDs []string) (int, error)
 	// Delete removes commentID and every reply beneath it.
 	//
 	// Replies go with the parent on purpose: a reply that lost its parent would
