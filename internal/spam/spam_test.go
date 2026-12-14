@@ -17,7 +17,7 @@ const browser = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " 
 
 // fixtureLexicon is what the behaviour tests match against.
 //
-// They must not depend on the shipped word list: editing anti-spam-1.txt would
+// They must not depend on the shipped word list: editing lexicon.txt would
 // otherwise break unrelated tests, and the list is meant to be edited freely.
 // One test below checks the shipped file itself, nothing else uses it.
 func fixtureLexicon() []spam.Group {

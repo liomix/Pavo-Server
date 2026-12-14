@@ -15,7 +15,7 @@ import (
 // the point below that limit where length itself is a signal.
 const maxBodyRunes = 6000
 
-// Group is one category of terms from anti-spam-1.txt: a label for the log, the
+// Group is one category of terms from lexicon.txt: a label for the log, the
 // score one hit adds, and the words themselves.
 type Group struct {
 	Label  string
@@ -26,7 +26,7 @@ type Group struct {
 // defaultLexiconFile is the shipped word list, embedded so a single binary works
 // with no files beside it. SPAM_LEXICON_FILE overrides it at runtime.
 //
-//go:embed anti-spam-1.txt
+//go:embed lexicon.txt
 var defaultLexiconFile string
 
 // defaultLexicon is parsed once. The file is in this repository, so a broken one
