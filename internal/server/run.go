@@ -72,9 +72,9 @@ func Main(v, c, b string) int {
 	return 0
 }
 
-// run wires the application and blocks until SIGINT/SIGTERM or a fatal serve
-// error. Dependencies are constructed here and only here, which keeps every
-// other package free of globals and testable in isolation.
+// run builds the object graph and then serves until a signal arrives. It reads
+// as the four phases the process actually has: open storage, build the modules,
+// build the optional ones, serve.
 func run() error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -84,173 +84,133 @@ func run() error {
 	logger := newLogger(cfg.Env)
 	slog.SetDefault(logger)
 
-	// Storage. The pool is opened and the schema brought up to date before the
-	// first request: a wrong DATABASE_URL or a pending migration should stop
-	// the process at startup, not surface as a 500 on the blog.
-	startupCtx, startupCancel := context.WithTimeout(context.Background(), startupTimeout)
-	defer startupCancel()
-
-	db, err := openDatabase(startupCtx, cfg)
-	if err != nil {
+	application := &app{cfg: cfg, logger: logger}
+	if err := application.open(); err != nil {
 		return err
 	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			logger.Error("close database", slog.Any("error", err))
-		}
-	}()
-	logger.Info("database ready", slog.String("dsn", postgres.Redact(cfg.Database.URL)))
+	defer application.close()
 
-	commentRepo := comment.NewPostgresRepository(db)
-	idempotencyStore := idempotency.NewStore(db)
+	if err := application.buildAdmin(); err != nil {
+		return err
+	}
+	if err := application.buildContent(); err != nil {
+		return err
+	}
+	if err := application.buildLocation(); err != nil {
+		return err
+	}
+	return application.serve()
+}
+
+// app is the object graph of one process. Fields are filled in dependency order
+// by the build phase, which is what keeps every step small: a constructor takes
+// what it needs from the fields already filled, and nothing reaches for a
+// global.
+type app struct {
+	cfg    *config.Config
+	logger *slog.Logger
+
+	ctx     context.Context
+	stopCtx context.CancelFunc
+
+	db          *sql.DB
+	idempotency *idempotency.Store
+	mail        *mail.Store
+	queue       *mail.Queue
+	closeQueue  func()
+	audit       *audit.Store
+
+	// autoApprove reads the moderation switch from the database. It stays nil
+	// until the admin service exists, and nil means "review every comment".
+	autoApprove func(context.Context) (bool, error)
+
+	admin    *admin.Service
+	comments *comment.Service
+	counts   *count.Service
+	likes    *like.Service
+
+	location       *location.Service
+	locationConfig location.HTTPConfig
+}
+
+// open brings storage up: the pool, the schema, the startup prune and the mail
+// queue. A wrong DATABASE_URL or a pending migration stops the process here,
+// before it can answer a single request with a 500.
+func (a *app) open() error {
+	a.ctx, a.stopCtx = context.WithTimeout(context.Background(), startupTimeout)
+
+	db, err := openDatabase(a.ctx, a.cfg)
+	if err != nil {
+		a.stopCtx()
+		return err
+	}
+	a.db = db
+	a.logger.Info("database ready", slog.String("dsn", postgres.Redact(a.cfg.Database.URL)))
+
+	a.idempotency = idempotency.NewStore(db)
 
 	// Expired keys are pruned once at startup rather than on a ticker: the
 	// table only grows with retries, so a single pass per deploy keeps it
 	// bounded without adding a background goroutine to shut down.
-	if pruned, err := idempotencyStore.Prune(startupCtx, idempotencyRetention); err != nil {
-		logger.Warn("prune idempotency keys", slog.Any("error", err))
+	if pruned, err := a.idempotency.Prune(a.ctx, idempotencyRetention); err != nil {
+		a.logger.Warn("prune idempotency keys", slog.Any("error", err))
 	} else if pruned > 0 {
-		logger.Info("pruned idempotency keys", slog.Int64("rows", pruned))
+		a.logger.Info("pruned idempotency keys", slog.Int64("rows", pruned))
 	}
 
-	// Outbound mail is configured from the console, so the queue reads the
+	// Outbound mail is configured through the API, so the queue reads the
 	// settings row on every attempt. The row is seeded once from the
 	// environment, which is how a deployment that already had MAIL_* arrives
-	// here without anyone retyping it; the page owns it afterwards.
-	mailStore := mail.NewStore(db)
-	if seeded, err := mailStore.Ensure(startupCtx, mailSeed(cfg.Mail)); err != nil {
-		logger.Warn("seed mail settings", slog.Any("error", err))
+	// here without anyone retyping it; the stored row owns it afterwards.
+	a.mail = mail.NewStore(db)
+	if seeded, err := a.mail.Ensure(a.ctx, mailSeed(a.cfg.Mail)); err != nil {
+		a.logger.Warn("seed mail settings", slog.Any("error", err))
 	} else if seeded {
-		logger.Info("imported mail settings from the environment")
+		a.logger.Info("imported mail settings from the environment")
 	}
 
-	mailQueue, closeMailQueue := newMailQueue(mailStore, logger)
-	defer closeMailQueue()
+	a.queue, a.closeQueue = newMailQueue(a.mail, a.logger)
+	return nil
+}
 
-	readMailSettings := func(ctx context.Context) (mail.Settings, error) {
-		settings, _, err := mailStore.Load(ctx)
-		return settings, err
+// close drains the mail queue, closes the pool and releases the startup timer,
+// in that order: a queued notification should still leave after a deploy, and a
+// closed pool would fail it first.
+func (a *app) close() {
+	a.closeQueue()
+	if err := a.db.Close(); err != nil {
+		a.logger.Error("close database", slog.Any("error", err))
 	}
+	a.stopCtx()
+}
 
-	commentOptions := []comment.Option{
-		comment.WithLogger(logger),
-		comment.WithPageSize(cfg.Comment.DefaultPageSize, cfg.Comment.MaxPageSize),
-	}
-	// The review policy is always attached: the console can flip auto-approve
-	// at any time, so the decision cannot be frozen at startup. The spam filter
-	// is one of its inputs and may be absent.
-	var spamFilter comment.Moderator
-	if filter, ok := newSpamModerator(cfg, logger); ok {
-		spamFilter = filter
-	}
-
-	// Assigned once the admin service exists, a few lines below: the comment
-	// service is built first. Nil means "review required", not a crash.
-	var readAutoApprove func(context.Context) (bool, error)
-
-	commentOptions = append(commentOptions, comment.WithModerator(reviewPolicy{
-		spam: spamFilter,
-		autoApprove: func(ctx context.Context) (bool, error) {
-			if readAutoApprove == nil {
-				return false, nil
-			}
-			return readAutoApprove(ctx)
-		},
-		logger: logger,
-	}))
-	// Notifications are queued, not sent inline: approving a comment must not
-	// wait for an SMTP handshake, and a mail server that is down must not turn
-	// an approval into an error. The notifier is always attached and decides
-	// per comment: an install with mail switched off simply sends nothing.
-	commentOptions = append(commentOptions, comment.WithNotifier(commentNotifier{
-		queue:    mailQueue,
-		logger:   logger,
-		site:     cfg.Mail.SiteName,
-		siteURL:  cfg.Mail.SiteURL,
-		settings: readMailSettings,
-	}))
-
-	commentService, err := comment.NewService(commentRepo, commentOptions...)
-	if err != nil {
-		return fmt.Errorf("build comment service: %w", err)
-	}
-
-	countService, err := count.NewService(count.NewPostgresRepository(db))
-	if err != nil {
-		return fmt.Errorf("build count service: %w", err)
-	}
-
-	likeService, err := like.NewService(like.NewPostgresRepository(db))
-	if err != nil {
-		return fmt.Errorf("build like service: %w", err)
-	}
-
-	// Geolocation is optional: without an AMap key there is no client, no
-	// service and no route, which is the safe default for a deployment that
-	// never signed up for one.
-	var (
-		locationService *location.Service
-		locationConfig  location.HTTPConfig
-	)
-	if cfg.Location.AMapKey != "" {
-		amapClient, err := amap.New(amap.Config{
-			Key:     cfg.Location.AMapKey,
-			Secret:  cfg.Location.AMapSecret,
-			Timeout: cfg.Location.Timeout,
-		})
-		if err != nil {
-			return fmt.Errorf("build amap client: %w", err)
-		}
-		locationService, err = location.NewService(
-			amapLocator{client: amapClient},
-			location.WithOwner(cfg.Location.OwnerLabel, location.Coordinates{
-				Latitude:  cfg.Location.OwnerLat,
-				Longitude: cfg.Location.OwnerLng,
-			}),
-			location.WithCacheTTL(cfg.Location.CacheTTL),
-			location.WithSelfLookup(cfg.Location.AllowSelfLookup),
-			location.WithOffset(cfg.Location.OffsetLat, cfg.Location.OffsetLng),
-			location.WithDebugIP(cfg.Location.DebugIP),
-		)
-		if err != nil {
-			return fmt.Errorf("build location service: %w", err)
-		}
-		locationConfig = location.HTTPConfig{TrustForwardedFor: cfg.Location.TrustForwardedFor}
-		logger.Info("location enabled",
-			slog.String("owner", cfg.Location.OwnerLabel),
-			slog.Bool("signed", cfg.Location.AMapSecret != ""),
-			slog.Bool("trustForwardedFor", cfg.Location.TrustForwardedFor),
-			slog.String("debugIP", cfg.Location.DebugIP),
-			slog.Any("offset", []float64{cfg.Location.OffsetLat, cfg.Location.OffsetLng}),
-		)
-	} else {
-		// Said out loud on purpose: without this line, a missing key looks
-		// exactly like a broken client — the route answers 404 and nothing
-		// anywhere mentions why.
-		logger.Warn("location disabled: AMAP_KEY is not set")
-	}
-
+// buildAdmin creates the audit trail and the administrator use cases, then runs
+// the three startup jobs that belong to them: pruning expired sessions, the
+// optional environment bootstrap and the development seed.
+func (a *app) buildAdmin() error {
 	// The audit trail is shared: the admin module writes to it and serves it,
 	// the comment module records moderation actions through the same store, so
 	// one page answers "what did this account do" across both.
-	auditStore := audit.NewStore(db)
-	adminService, err := admin.NewService(admin.NewPostgresRepository(db),
-		admin.WithLogger(logger),
-		admin.WithSessionTTL(cfg.Admin.SessionTTL),
-		admin.WithAuditor(auditStore),
-		admin.WithAuditStore(auditStore),
+	a.audit = audit.NewStore(a.db)
+
+	adminService, err := admin.NewService(admin.NewPostgresRepository(a.db),
+		admin.WithLogger(a.logger),
+		admin.WithSessionTTL(a.cfg.Admin.SessionTTL),
+		admin.WithAuditor(a.audit),
+		admin.WithAuditStore(a.audit),
 		// The plaintext of an initial password is only kept where the console is
 		// a local development tool; production never writes it.
-		admin.WithPlaintextInitialPassword(cfg.Env == config.EnvDevelopment),
+		admin.WithPlaintextInitialPassword(a.cfg.Env == config.EnvDevelopment),
 	)
 	if err != nil {
 		return fmt.Errorf("build admin service: %w", err)
 	}
+	a.admin = adminService
 
-	// The switch lives in the database, so the console changes it without a
+	// The switch lives in the database, so an operator changes it without a
 	// restart. A read failure means "review": losing a pending comment into the
 	// queue costs a click, publishing something unwanted costs the site.
-	readAutoApprove = func(ctx context.Context) (bool, error) {
+	a.autoApprove = func(ctx context.Context) (bool, error) {
 		policy, err := adminService.CommentPolicy(ctx)
 		if err != nil {
 			return false, err
@@ -258,93 +218,180 @@ func run() error {
 		return policy.AutoApprove, nil
 	}
 
-	if pruned, err := adminService.PruneExpiredSessions(startupCtx); err != nil {
-		logger.Warn("prune admin sessions", slog.Any("error", err))
+	if pruned, err := adminService.PruneExpiredSessions(a.ctx); err != nil {
+		a.logger.Warn("prune admin sessions", slog.Any("error", err))
 	} else if pruned > 0 {
-		logger.Info("pruned admin sessions", slog.Int64("rows", pruned))
+		a.logger.Info("pruned admin sessions", slog.Int64("rows", pruned))
 	}
 
 	// The first administrator is created from the environment, once. Bootstrap
 	// is a no-op as soon as any account exists, which is what makes these
 	// variables safe to leave set across a restart — and why they should be
 	// removed as soon as the account is confirmed working.
-	if cfg.Admin.BootstrapUsername != "" {
-		created, err := adminService.Bootstrap(startupCtx, cfg.Admin.BootstrapUsername, "", cfg.Admin.BootstrapPassword)
+	if a.cfg.Admin.BootstrapUsername != "" {
+		created, err := adminService.Bootstrap(a.ctx,
+			a.cfg.Admin.BootstrapUsername, "", a.cfg.Admin.BootstrapPassword)
 		if err != nil {
 			return fmt.Errorf("bootstrap administrator: %w", err)
 		}
 		if created {
-			logger.Warn("created the first administrator from ADMIN_BOOTSTRAP_*; remove those variables now")
+			a.logger.Warn("created the first administrator from ADMIN_BOOTSTRAP_*; remove those variables now")
 		} else {
-			logger.Info("administrator bootstrap skipped, accounts already exist")
+			a.logger.Info("administrator bootstrap skipped, accounts already exist")
 		}
 	}
 
 	// A development database gets the default administrator so a fresh checkout
 	// can sign in without running a command first. It is seeded after the
 	// bootstrap path, so an explicitly configured account still wins.
-	if cfg.Env == config.EnvDevelopment {
-		if err := seedDevelopmentAdmin(startupCtx, adminService, logger); err != nil {
+	if a.cfg.Env == config.EnvDevelopment {
+		if err := seedDevelopmentAdmin(a.ctx, adminService, a.logger); err != nil {
 			return err
 		}
 	}
+	return nil
+}
 
-	// The router owns health probes, the 404 fallback and the middleware stack;
-	// each module mounts its own routes through the callback, so it never needs
-	// to know about middleware.
-	router := httpkit.NewRouter(logger,
-		httpkit.RouterConfig{
-			RequestTimeout: cfg.HTTP.RequestTimeout,
-			CORS:           httpkit.CORSConfig{AllowedOrigins: cfg.HTTP.CORSOrigins},
-		},
-		func(mux *http.ServeMux) {
-			comment.RegisterRoutes(mux, logger, commentService, comment.HTTPConfig{
-				MaxBodyBytes:    cfg.HTTP.MaxBodyBytes,
-				AdminToken:      cfg.Admin.Token,
-				AdminAuthorizer: adminService.AuthorizeRequest,
-				Auditor:         auditStore,
-				Idempotency:     idempotencyStore,
-				OwnerEmails:     cfg.Comment.OwnerEmails,
-				// Read per request: the console can rotate the key without a
-				// restart, and a rotation must take effect on the next comment.
-				OwnerKey: func(ctx context.Context) (string, error) {
-					settings, _, err := mailStore.Load(ctx)
-					if err != nil {
-						return "", err
-					}
-					return settings.OwnerKey, nil
-				},
-			})
-			count.RegisterRoutes(mux, logger, countService, count.HTTPConfig{})
-			like.RegisterRoutes(mux, logger, likeService, like.HTTPConfig{})
-			if locationService != nil {
-				location.RegisterRoutes(mux, logger, locationService, locationConfig)
-			}
-			admin.RegisterRoutes(mux, logger, adminService, admin.HTTPConfig{
-				MaxBodyBytes: cfg.HTTP.MaxBodyBytes,
-			})
-		},
+// buildContent creates the three reader-facing modules. The comment service is
+// the only one with decisions to wire: who reviews a comment, and who hears
+// about it once it is approved.
+func (a *app) buildContent() error {
+	commentOptions := []comment.Option{
+		comment.WithLogger(a.logger),
+		comment.WithPageSize(a.cfg.Comment.DefaultPageSize, a.cfg.Comment.MaxPageSize),
+	}
+
+	// The review policy is always attached: the switch can flip at any time, so
+	// the decision cannot be frozen at startup. The spam filter is one of its
+	// inputs and may be absent.
+	var spamFilter comment.Moderator
+	if filter, ok := newSpamModerator(a.cfg, a.logger); ok {
+		spamFilter = filter
+	}
+	commentOptions = append(commentOptions, comment.WithModerator(reviewPolicy{
+		spam:        spamFilter,
+		autoApprove: a.readAutoApprove,
+		logger:      a.logger,
+	}))
+
+	// Notifications are queued, not sent inline: approving a comment must not
+	// wait for an SMTP handshake, and a mail server that is down must not turn
+	// an approval into an error. The notifier is always attached and decides
+	// per comment: an install with mail switched off simply sends nothing.
+	commentOptions = append(commentOptions, comment.WithNotifier(commentNotifier{
+		queue:    a.queue,
+		logger:   a.logger,
+		site:     a.cfg.Mail.SiteName,
+		siteURL:  a.cfg.Mail.SiteURL,
+		settings: a.readMailSettings,
+	}))
+
+	comments, err := comment.NewService(comment.NewPostgresRepository(a.db), commentOptions...)
+	if err != nil {
+		return fmt.Errorf("build comment service: %w", err)
+	}
+	a.comments = comments
+
+	counts, err := count.NewService(count.NewPostgresRepository(a.db))
+	if err != nil {
+		return fmt.Errorf("build count service: %w", err)
+	}
+	a.counts = counts
+
+	likes, err := like.NewService(like.NewPostgresRepository(a.db))
+	if err != nil {
+		return fmt.Errorf("build like service: %w", err)
+	}
+	a.likes = likes
+	return nil
+}
+
+// buildLocation creates the geolocation module when an AMap key is configured.
+// Without a key there is no client, no service and no route, which is the safe
+// default for a deployment that never signed up for one.
+func (a *app) buildLocation() error {
+	if a.cfg.Location.AMapKey == "" {
+		// Said out loud on purpose: without this line, a missing key looks
+		// exactly like a broken client — the route answers 404 and nothing
+		// anywhere mentions why.
+		a.logger.Warn("location disabled: AMAP_KEY is not set")
+		return nil
+	}
+
+	client, err := amap.New(amap.Config{
+		Key:     a.cfg.Location.AMapKey,
+		Secret:  a.cfg.Location.AMapSecret,
+		Timeout: a.cfg.Location.Timeout,
+	})
+	if err != nil {
+		return fmt.Errorf("build amap client: %w", err)
+	}
+
+	service, err := location.NewService(
+		amapLocator{client: client},
+		location.WithOwner(a.cfg.Location.OwnerLabel, location.Coordinates{
+			Latitude:  a.cfg.Location.OwnerLat,
+			Longitude: a.cfg.Location.OwnerLng,
+		}),
+		location.WithCacheTTL(a.cfg.Location.CacheTTL),
+		location.WithSelfLookup(a.cfg.Location.AllowSelfLookup),
+		location.WithOffset(a.cfg.Location.OffsetLat, a.cfg.Location.OffsetLng),
+		location.WithDebugIP(a.cfg.Location.DebugIP),
 	)
+	if err != nil {
+		return fmt.Errorf("build location service: %w", err)
+	}
+	a.location = service
+	a.locationConfig = location.HTTPConfig{TrustForwardedFor: a.cfg.Location.TrustForwardedFor}
+	a.logger.Info("location enabled",
+		slog.String("owner", a.cfg.Location.OwnerLabel),
+		slog.Bool("signed", a.cfg.Location.AMapSecret != ""),
+		slog.Bool("trustForwardedFor", a.cfg.Location.TrustForwardedFor),
+		slog.String("debugIP", a.cfg.Location.DebugIP),
+		slog.Any("offset", []float64{a.cfg.Location.OffsetLat, a.cfg.Location.OffsetLng}),
+	)
+	return nil
+}
 
+// readAutoApprove adapts the admin service to the review policy's optional
+// input: before the admin service exists, nothing is auto-approved.
+func (a *app) readAutoApprove(ctx context.Context) (bool, error) {
+	if a.autoApprove == nil {
+		return false, nil
+	}
+	return a.autoApprove(ctx)
+}
+
+// readMailSettings hands the notifier the settings row as it stands now, so a
+// change made through the API applies to the next message rather than the next
+// restart.
+func (a *app) readMailSettings(ctx context.Context) (mail.Settings, error) {
+	settings, _, err := a.mail.Load(ctx)
+	return settings, err
+}
+
+// serve mounts every module's routes and blocks until SIGINT/SIGTERM or a fatal
+// serve error.
+func (a *app) serve() error {
 	server := &http.Server{
-		Addr:              cfg.HTTP.Addr,
-		Handler:           router,
-		ReadHeaderTimeout: cfg.HTTP.ReadHeaderTimeout,
-		ReadTimeout:       cfg.HTTP.ReadTimeout,
-		WriteTimeout:      cfg.HTTP.WriteTimeout,
-		IdleTimeout:       cfg.HTTP.IdleTimeout,
-		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
+		Addr:              a.cfg.HTTP.Addr,
+		Handler:           a.router(),
+		ReadHeaderTimeout: a.cfg.HTTP.ReadHeaderTimeout,
+		ReadTimeout:       a.cfg.HTTP.ReadTimeout,
+		WriteTimeout:      a.cfg.HTTP.WriteTimeout,
+		IdleTimeout:       a.cfg.HTTP.IdleTimeout,
+		ErrorLog:          slog.NewLogLogger(a.logger.Handler(), slog.LevelError),
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// buffered so the serving goroutine never blocks if run has already moved on
+	// buffered so the serving goroutine never blocks if serve has already moved on
 	serveErr := make(chan error, 1)
 	go func() {
-		logger.Info("http server listening",
-			slog.String("addr", cfg.HTTP.Addr),
-			slog.String("env", cfg.Env),
+		a.logger.Info("http server listening",
+			slog.String("addr", a.cfg.HTTP.Addr),
+			slog.String("env", a.cfg.Env),
 			slog.String("version", version),
 			slog.String("commit", commit),
 			slog.String("build_time", buildTime),
@@ -359,23 +406,62 @@ func run() error {
 		}
 		return nil
 	case <-ctx.Done():
-		logger.Info("shutdown signal received", slog.Duration("grace", cfg.HTTP.ShutdownTimeout))
+		a.logger.Info("shutdown signal received", slog.Duration("grace", a.cfg.HTTP.ShutdownTimeout))
 	}
 
 	// Stop accepting new connections and let in-flight requests finish. The
 	// context is detached from ctx because ctx is already cancelled.
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.HTTP.ShutdownTimeout)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), a.cfg.HTTP.ShutdownTimeout)
 	defer cancel()
 
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		// Force close so a stuck connection cannot keep the process alive.
 		if closeErr := server.Close(); closeErr != nil {
-			logger.Error("force close failed", slog.Any("error", closeErr))
+			a.logger.Error("force close failed", slog.Any("error", closeErr))
 		}
 		return fmt.Errorf("graceful shutdown: %w", err)
 	}
-	logger.Info("server stopped")
+	a.logger.Info("server stopped")
 	return nil
+}
+
+// router owns health probes, the 404 fallback and the middleware stack; each
+// module mounts its own routes through the callback, so it never needs to know
+// about middleware.
+func (a *app) router() http.Handler {
+	return httpkit.NewRouter(a.logger,
+		httpkit.RouterConfig{
+			RequestTimeout: a.cfg.HTTP.RequestTimeout,
+			CORS:           httpkit.CORSConfig{AllowedOrigins: a.cfg.HTTP.CORSOrigins},
+		},
+		func(mux *http.ServeMux) {
+			comment.RegisterRoutes(mux, a.logger, a.comments, comment.HTTPConfig{
+				MaxBodyBytes:    a.cfg.HTTP.MaxBodyBytes,
+				AdminToken:      a.cfg.Admin.Token,
+				AdminAuthorizer: a.admin.AuthorizeRequest,
+				Auditor:         a.audit,
+				Idempotency:     a.idempotency,
+				OwnerEmails:     a.cfg.Comment.OwnerEmails,
+				// Read per request: the owner key can be rotated without a
+				// restart, and a rotation must take effect on the next comment.
+				OwnerKey: func(ctx context.Context) (string, error) {
+					settings, _, err := a.mail.Load(ctx)
+					if err != nil {
+						return "", err
+					}
+					return settings.OwnerKey, nil
+				},
+			})
+			count.RegisterRoutes(mux, a.logger, a.counts, count.HTTPConfig{})
+			like.RegisterRoutes(mux, a.logger, a.likes, like.HTTPConfig{})
+			if a.location != nil {
+				location.RegisterRoutes(mux, a.logger, a.location, a.locationConfig)
+			}
+			admin.RegisterRoutes(mux, a.logger, a.admin, admin.HTTPConfig{
+				MaxBodyBytes: a.cfg.HTTP.MaxBodyBytes,
+			})
+		},
+	)
 }
 
 // openDatabase opens the pool and applies the schema.
