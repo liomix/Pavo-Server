@@ -227,7 +227,12 @@ func (h *commentHandler) create(w http.ResponseWriter, r *http.Request) {
 
 	key := strings.TrimSpace(r.Header.Get(idempotencyKeyHeader))
 	if key == "" || h.idempotency == nil {
-		h.publish(w, r, req)
+		created, err := h.createComment(r, r.PathValue("slug"), req)
+		if err != nil {
+			httpkit.WriteError(w, r, h.logger, err)
+			return
+		}
+		writeCreated(w, created)
 		return
 	}
 	if err := validateIdempotencyKey(key); err != nil {
@@ -258,7 +263,7 @@ func (h *commentHandler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	created, err := h.publishComment(r, r.PathValue("slug"), req)
+	created, err := h.createComment(r, r.PathValue("slug"), req)
 	if err != nil {
 		// Releasing the claim is what makes the key usable again: the write
 		// produced nothing, so a corrected retry should be allowed to run
@@ -280,17 +285,6 @@ func (h *commentHandler) create(w http.ResponseWriter, r *http.Request) {
 	writeCreated(w, created)
 }
 
-// publish creates the comment and writes the response.
-func (h *commentHandler) publish(w http.ResponseWriter, r *http.Request, req createCommentRequest) {
-	created, err := h.publishComment(r, r.PathValue("slug"), req)
-	if err != nil {
-		httpkit.WriteError(w, r, h.logger, err)
-		return
-	}
-	writeCreated(w, created)
-}
-
-// publishComment runs the use case and encodes the response.
 // ownerComment decides whether this submission may wear the owner badge.
 //
 // Two locks, both required once a key exists: the address has to be one of the
@@ -326,7 +320,9 @@ func (h *commentHandler) ownerComment(ctx context.Context, req createCommentRequ
 	return true, nil
 }
 
-func (h *commentHandler) publishComment(r *http.Request, slug string, req createCommentRequest) (createdResponse, error) {
+// createComment runs the use case and encodes the response, so the direct and
+// the idempotent path send and record the same bytes.
+func (h *commentHandler) createComment(r *http.Request, slug string, req createCommentRequest) (createdResponse, error) {
 	ctx := r.Context()
 	owner, err := h.ownerComment(ctx, req)
 	if err != nil {
